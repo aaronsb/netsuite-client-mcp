@@ -58,6 +58,37 @@ export type AddEntryResult = {
   row: TimesheetRow;
 };
 
+export type DeleteEntryInput = {
+  week: WeekSelector;
+  customer?: string;
+  customerRef?: Ref;
+  task?: string;
+  taskRef?: Ref;
+  item?: string;
+  itemRef?: Ref;
+  day: DayIndex;
+};
+
+export type DeleteEntryResult = {
+  form: TimesheetForm;
+  /** The row after the write, or null if the server removed the row
+   *  entirely (can happen when all cells are cleared and no timebills
+   *  remain to keep it alive). */
+  row: TimesheetRow | null;
+  /** The hours that were cleared from the target cell. */
+  before: string;
+};
+
+export type DeleteEntryPreview = {
+  refs: { customer: Ref; task: Ref; item: Ref };
+  week: { id: string; startDate: string; endDate: string; version: number };
+  day: DayIndex;
+  before: string;
+  rowTotalBefore: string;
+  rowTotalAfter: string;
+  body: URLSearchParams;
+};
+
 export type AddEntryPreview = {
   refs: { customer: Ref; task: Ref; item: Ref };
   week: { id: string; startDate: string; endDate: string; version: number };
@@ -210,6 +241,101 @@ export class TimesheetService {
     }
     await this.recentStore.record({ customer, task, item });
     return { form: afterForm, merged: preview.merge === "merge", row: affected };
+  }
+
+  private async prepareDelete(input: DeleteEntryInput): Promise<{
+    preview: DeleteEntryPreview;
+    form: TimesheetForm;
+    mutatedRows: TimesheetRow[];
+    targetRow: TimesheetRow;
+  }> {
+    const form = await this.showWeek(input.week);
+    const ctx: ResolveContext = {
+      cf: form.topLevelFields["customform"] ?? "",
+      weekId: form.id,
+      employee: form.topLevelFields["employee"] ?? "",
+    };
+    const customer =
+      input.customerRef ??
+      (await this.autocomplete.resolveOne(ctx, "customer", requireQuery(input.customer, "customer")));
+    const task =
+      input.taskRef ??
+      (await this.autocomplete.resolveOne(ctx, "task", input.task ?? "", {
+        customerId: customer.id,
+      }));
+    const item =
+      input.itemRef ??
+      (await this.autocomplete.resolveOne(ctx, "item", requireQuery(input.item, "item"), {
+        customerId: customer.id,
+      }));
+
+    const targetRow = form.rows.find(
+      (r) =>
+        r.customer.id === customer.id &&
+        (r.task?.id ?? "") === task.id &&
+        (r.item?.id ?? "") === item.id,
+    );
+    if (!targetRow) {
+      throw new Error(
+        `No row on ${form.startDate} matches (customer=${customer.id}, task=${task.id}, item=${item.id}).`,
+      );
+    }
+    const currentCell = targetRow.cells[input.day];
+    if (!currentCell) throw new Error(`Day index ${input.day} out of range`);
+    const before = currentCell.hours ?? "";
+    if (!before) {
+      throw new Error(
+        `Day already empty on row "${targetRow.customer.display}" — nothing to delete.`,
+      );
+    }
+
+    const mutatedCells = targetRow.cells.map((c, i) =>
+      i === input.day ? { ...c, hours: null } : c,
+    );
+    const rowTotalAfter = sumHours(mutatedCells.map((c) => c.hours ?? ""));
+    const mutatedRow: TimesheetRow = {
+      ...targetRow,
+      cells: mutatedCells,
+      total: rowTotalAfter,
+      linechanged: true,
+    };
+    const mutatedRows = form.rows.map((r) => (r === targetRow ? mutatedRow : r));
+    const body = this.encodePostBody(form, mutatedRows);
+
+    const preview: DeleteEntryPreview = {
+      refs: { customer, task, item },
+      week: { id: form.id, startDate: form.startDate, endDate: form.endDate, version: form.version },
+      day: input.day,
+      before,
+      rowTotalBefore: targetRow.total,
+      rowTotalAfter,
+      body,
+    };
+    return { preview, form, mutatedRows, targetRow };
+  }
+
+  async previewDelete(input: DeleteEntryInput): Promise<DeleteEntryPreview> {
+    const { preview } = await this.prepareDelete(input);
+    return preview;
+  }
+
+  async deleteEntry(input: DeleteEntryInput): Promise<DeleteEntryResult> {
+    const { preview, form } = await this.prepareDelete(input);
+    const res = await this.client.post(FORM_PATH, preview.body);
+    if (!res.ok) {
+      throw new Error(`Delete POST returned HTTP ${res.status}`);
+    }
+    const afterForm = await this.showWeek({ kind: "id", id: form.id });
+    const { customer, task, item } = preview.refs;
+    const afterRow =
+      afterForm.rows.find(
+        (r) =>
+          r.customer.id === customer.id &&
+          (r.task?.id ?? "") === task.id &&
+          (r.item?.id ?? "") === item.id,
+      ) ?? null;
+    await this.recentStore.record({ customer, task, item });
+    return { form: afterForm, row: afterRow, before: preview.before };
   }
 
   /** Build the POST body for a submit-for-approval without firing it. Used

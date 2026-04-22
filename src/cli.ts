@@ -10,6 +10,7 @@ import { logout } from "./commands/logout.js";
 import { recent } from "./commands/recent.js";
 import { status } from "./commands/status.js";
 import { timeAdd } from "./commands/time-add.js";
+import { timeDelete } from "./commands/time-delete.js";
 import { timeSetHours } from "./commands/time-set-hours.js";
 import { timeSubmit } from "./commands/time-submit.js";
 import { timeShow } from "./commands/time-show.js";
@@ -153,6 +154,32 @@ find
   .argument("[query]", "Optional item search term")
   .action(async (query, opts) =>
     findItems(await getApp(), { customer: opts.customer, query }),
+  );
+
+time
+  .command("delete")
+  .description("Clear a day's hours on an existing (customer, task, item) row.")
+  .requiredOption("-w, --week <selector>", "Week: this | last | <id> | <YYYY-MM-DD>")
+  .option("-c, --customer <query>", "Customer search term (alternative to --customer-id)")
+  .option("--customer-id <id>", "Customer id from `ns recent` — skips autocomplete")
+  .option("-t, --task <query>", "Task search term (defaults to the customer's only task)")
+  .option("--task-id <id>", "Task id from `ns recent` — skips autocomplete")
+  .option("-i, --item <query>", "Service item search term (alternative to --item-id)")
+  .option("--item-id <id>", "Item id from `ns recent` — skips autocomplete")
+  .requiredOption("-d, --day <day>", "Day: mon | tue | wed | thu | fri | sat | sun")
+  .option("--dry-run", "Resolve refs and build the POST body, but do not submit")
+  .action(async (opts) =>
+    timeDelete(await getApp(), {
+      week: parseWeek(opts.week),
+      customer: opts.customer,
+      customerId: opts.customerId,
+      task: opts.task,
+      taskId: opts.taskId,
+      item: opts.item,
+      itemId: opts.itemId,
+      day: opts.day,
+      dryRun: opts.dryRun,
+    }),
   );
 
 time
