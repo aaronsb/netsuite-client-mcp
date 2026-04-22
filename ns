@@ -1,0 +1,13 @@
+#!/bin/sh
+# Dev wrapper for the `ns` CLI. Runs src/cli.ts directly through the locally
+# installed tsx so there's no npm-run indirection or --. For production use,
+# `npm install -g` (or `npm link`) will expose the compiled `dist/cli.js` as
+# `ns` via package.json's `bin` entry — this script is the dev-time analogue.
+#
+# Put it on your PATH with something like:
+#   ln -s "$PWD/ns" "$HOME/.local/bin/ns"
+# or alias in your shell:
+#   alias ns="$PWD/ns"
+set -eu
+DIR="$(cd "$(dirname "$0")" && pwd)"
+exec "$DIR/node_modules/.bin/tsx" "$DIR/src/cli.ts" "$@"

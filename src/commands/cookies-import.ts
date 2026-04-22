@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { NETSUITE_BASE } from "../config.js";
 import type { AppContext } from "../compose.js";
 
 /**
@@ -20,10 +19,10 @@ export async function cookiesImport(
     throw new Error("Pass --cookie-header or --from-file");
   }
 
-  await app.cookieStore.importCookieHeader(header, NETSUITE_BASE);
+  await app.cookieStore.importCookieHeader(header, app.config.netsuite.baseUrl);
   const jar = await app.cookieStore.load();
-  const cookies = await jar.getCookies(NETSUITE_BASE);
-  console.log(`Imported ${cookies.length} cookies for ${NETSUITE_BASE}`);
+  const cookies = await jar.getCookies(app.config.netsuite.baseUrl);
+  console.log(`Imported ${cookies.length} cookies for ${app.config.netsuite.baseUrl}`);
   for (const c of cookies) {
     console.log(`  ${c.key} (len=${c.value.length})`);
   }

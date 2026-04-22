@@ -1,10 +1,17 @@
 #!/usr/bin/env node
 import { Command } from "commander";
-import { buildApp } from "./compose.js";
+import { buildApp, type AppContext } from "./compose.js";
+import { ConfigInvalidError, ConfigMissingError, loadConfig } from "./config.js";
+import { configInit } from "./commands/config-init.js";
 import { cookiesImport } from "./commands/cookies-import.js";
+import { findCustomers, findItems, findTasks } from "./commands/find.js";
 import { login } from "./commands/login.js";
+import { logout } from "./commands/logout.js";
+import { recent } from "./commands/recent.js";
 import { status } from "./commands/status.js";
+import { timeAdd } from "./commands/time-add.js";
 import { timeSetHours } from "./commands/time-set-hours.js";
+import { timeSubmit } from "./commands/time-submit.js";
 import { timeShow } from "./commands/time-show.js";
 import { weeksList } from "./commands/weeks-list.js";
 import type { WeekSelector } from "./services/TimesheetService.js";
@@ -22,23 +29,44 @@ function parseWeek(input: string): WeekSelector {
   throw new Error(`Unrecognized --week "${input}". Use this | last | <id> | <YYYY-MM-DD>.`);
 }
 
+let _app: AppContext | undefined;
+async function getApp(): Promise<AppContext> {
+  if (!_app) {
+    const config = await loadConfig();
+    _app = buildApp(config);
+  }
+  return _app;
+}
+
 const program = new Command();
-const app = buildApp();
 
 program
   .name("ns")
   .description("Per-user NetSuite time tracking. Zero admin cooperation required.")
   .version("0.1.0");
 
+const config = program.command("config").description("Config file management.");
+config
+  .command("init")
+  .description("Write a template config.toml into $XDG_CONFIG_HOME/netsuite-cli/.")
+  .action(() => configInit());
+
 program
   .command("login")
-  .description("Open a browser, log in through Okta, save cookies.")
-  .action(() => login(app));
+  .description("Log in through the configured flow (skips if existing cookies still work).")
+  .option("--force", "Launch the login flow even if saved cookies are still valid")
+  .action(async (opts) => login(await getApp(), { force: opts.force }));
+
+program
+  .command("logout")
+  .description("Clear saved cookies (and optionally the browser profile).")
+  .option("--full", "Also wipe the Chromium profile at $XDG_STATE_HOME/netsuite-cli/chromium-profile")
+  .action(async (opts) => logout(await getApp(), { full: opts.full }));
 
 program
   .command("status")
   .description("Check whether saved cookies still work (no browser needed).")
-  .action(() => status(app));
+  .action(async () => status(await getApp()));
 
 const cookies = program.command("cookies").description("Cookie store management (dev).");
 cookies
@@ -46,20 +74,98 @@ cookies
   .description("Seed the cookie store from a pasted `Cookie:` header (or a file containing one).")
   .option("--cookie-header <header>", "The raw Cookie header value")
   .option("--from-file <path>", "Read the Cookie header from a file")
-  .action((opts) => cookiesImport(app, opts));
+  .action(async (opts) => cookiesImport(await getApp(), opts));
 
 const weeks = program.command("weeks").description("Weekly timesheet navigation.");
 weeks
   .command("list")
   .description("List all available weekly timesheets.")
-  .action(() => weeksList(app));
+  .action(async () => weeksList(await getApp()));
 
 const time = program.command("time").description("Time entry read/write.");
 time
   .command("show")
   .description("Show rows and per-day hours for a week.")
   .option("-w, --week <selector>", "Week: this | last | <id> | <YYYY-MM-DD>", "this")
-  .action((opts) => timeShow(app, parseWeek(opts.week)));
+  .option("--format <format>", "Output format: auto | table | plain", "auto")
+  .action(async (opts) =>
+    timeShow(await getApp(), {
+      week: parseWeek(opts.week),
+      format: opts.format,
+    }),
+  );
+
+time
+  .command("add")
+  .description("Create a new row (or merge into an existing customer+task+item row) and set a day's hours.")
+  .requiredOption("-w, --week <selector>", "Week: this | last | <id> | <YYYY-MM-DD>")
+  .option("-c, --customer <query>", "Customer search term (alternative to --customer-id)")
+  .option("--customer-id <id>", "Customer id from `ns recent` — skips autocomplete")
+  .option("-t, --task <query>", "Task search term (defaults to the customer's only task)")
+  .option("--task-id <id>", "Task id from `ns recent` — skips autocomplete")
+  .option("-i, --item <query>", "Service item search term (alternative to --item-id)")
+  .option("--item-id <id>", "Item id from `ns recent` — skips autocomplete")
+  .requiredOption("-d, --day <day>", "Day: mon | tue | wed | thu | fri | sat | sun")
+  .requiredOption("-h, --hours <h:mm>", "Hours in H:MM format")
+  .option("--no-billable", "Mark the row non-billable (default: billable)")
+  .option("--dry-run", "Resolve refs and build the POST body, but do not submit")
+  .action(async (opts) =>
+    timeAdd(await getApp(), {
+      week: parseWeek(opts.week),
+      customer: opts.customer,
+      customerId: opts.customerId,
+      task: opts.task,
+      taskId: opts.taskId,
+      item: opts.item,
+      itemId: opts.itemId,
+      day: opts.day,
+      hours: opts.hours,
+      billable: opts.billable,
+      dryRun: opts.dryRun,
+    }),
+  );
+
+program
+  .command("recent")
+  .description("List recently-used (customer, task, item) tuples — for quick copy into `ns time add --…-id`.")
+  .action(async () => recent(await getApp()));
+
+const find = program.command("find").description("Search NetSuite for customers, tasks, or items (discovery).");
+find
+  .command("customers")
+  .description("List customer projects matching a query (blank = list all).")
+  .argument("[query]", "Search term — typically the company name prefix (e.g. 'airbnb')")
+  .action(async (query) => findCustomers(await getApp(), query));
+
+find
+  .command("tasks")
+  .description("List tasks (cases/events) for a customer.")
+  .requiredOption("-c, --customer <idOrQuery>", "Customer id or search term")
+  .argument("[query]", "Optional task search term")
+  .action(async (query, opts) =>
+    findTasks(await getApp(), { customer: opts.customer, query }),
+  );
+
+find
+  .command("items")
+  .description("List service items available for a customer.")
+  .requiredOption("-c, --customer <idOrQuery>", "Customer id or search term")
+  .argument("[query]", "Optional item search term")
+  .action(async (query, opts) =>
+    findItems(await getApp(), { customer: opts.customer, query }),
+  );
+
+time
+  .command("submit")
+  .description("Submit a week's timesheet for approval. Defaults to preview; pass --confirm to fire.")
+  .requiredOption("-w, --week <selector>", "Week: this | last | <id> | <YYYY-MM-DD>")
+  .option("--confirm", "Actually POST the submit. Without this, prints a preview and exits.")
+  .action(async (opts) =>
+    timeSubmit(await getApp(), {
+      week: parseWeek(opts.week),
+      confirm: opts.confirm,
+    }),
+  );
 
 time
   .command("set-hours")
@@ -68,8 +174,8 @@ time
   .requiredOption("-c, --customer <query>", "Customer id or display substring (e.g. 'airbnb')")
   .requiredOption("-d, --day <day>", "Day: mon | tue | wed | thu | fri | sat | sun")
   .requiredOption("-h, --hours <h:mm>", "Hours in H:MM format (empty string clears)")
-  .action((opts) =>
-    timeSetHours(app, {
+  .action(async (opts) =>
+    timeSetHours(await getApp(), {
       week: parseWeek(opts.week),
       customer: opts.customer,
       day: opts.day,
@@ -78,6 +184,10 @@ time
   );
 
 program.parseAsync(process.argv).catch((err) => {
+  if (err instanceof ConfigMissingError || err instanceof ConfigInvalidError) {
+    console.error(err.message);
+    process.exit(2);
+  }
   console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });

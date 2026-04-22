@@ -26,7 +26,7 @@ export class FileCookieStore implements CookieStore {
 
   async save(jar: CookieJar): Promise<void> {
     const serialized = await jar.serialize();
-    await mkdir(dirname(this.path), { recursive: true });
+    await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
     await writeFile(this.path, JSON.stringify(serialized, null, 2), { mode: 0o600 });
   }
 
