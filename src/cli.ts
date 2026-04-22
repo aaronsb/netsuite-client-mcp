@@ -4,6 +4,7 @@ import { buildApp, type AppContext } from "./compose.js";
 import { ConfigInvalidError, ConfigMissingError, loadConfig } from "./config.js";
 import { AuthRequiredError, BotChallengeError } from "./errors.js";
 import { color } from "./render/color.js";
+import { helpStyles } from "./render/helpStyles.js";
 import { configInit } from "./commands/config-init.js";
 import { cookiesImport } from "./commands/cookies-import.js";
 import { findCustomers, findItems, findTasks } from "./commands/find.js";
@@ -46,7 +47,8 @@ const program = new Command();
 program
   .name("ns")
   .description("Per-user NetSuite time tracking. Zero admin cooperation required.")
-  .version("0.1.0");
+  .version("0.2.0")
+  .configureHelp(helpStyles);
 
 const config = program.command("config").description("Config file management.");
 config
