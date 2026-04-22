@@ -1,0 +1,23 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local auth state — never commit. Cookies leak sessions.
+.auth/
+chromium-profile/
+
+# Claude Code per-user settings (permissions allowlist) — stays local.
+.claude/settings.local.json
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs and captured network traces from development
+*.log
+.claude/context/capture-*.network-request
+.claude/context/capture-*.network-response
+.claude/context/*-screenshot.png
