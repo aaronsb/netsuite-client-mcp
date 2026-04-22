@@ -1,6 +1,7 @@
 import { dayIndexFromName, DAY_NAMES, type DayIndex, type Ref } from "../domain/timesheet.js";
 import type { AddEntryInput, WeekSelector } from "../services/TimesheetService.js";
 import type { AppContext } from "../compose.js";
+import { color } from "../render/color.js";
 
 export type TimeAddArgs = {
   week: WeekSelector;
@@ -44,20 +45,20 @@ export async function timeAdd(app: AppContext, args: TimeAddArgs): Promise<void>
 
   if (args.dryRun) {
     const preview = await app.timesheetService.previewEntry(input);
-    console.log("DRY RUN — no POST will be made.\n");
-    console.log("Resolved refs:");
-    console.log(`  customer: ${preview.refs.customer.id.padEnd(8)} ${preview.refs.customer.display}`);
-    console.log(`  task:     ${preview.refs.task.id.padEnd(8)} ${preview.refs.task.display}`);
-    console.log(`  item:     ${preview.refs.item.id.padEnd(8)} ${preview.refs.item.display}`);
+    console.log(color.info("DRY RUN — no POST will be made.\n"));
+    console.log(color.bold("Resolved refs:"));
+    console.log(`  ${color.label("customer:")} ${preview.refs.customer.id.padEnd(8)} ${preview.refs.customer.display}`);
+    console.log(`  ${color.label("task:    ")} ${preview.refs.task.id.padEnd(8)} ${preview.refs.task.display}`);
+    console.log(`  ${color.label("item:    ")} ${preview.refs.item.id.padEnd(8)} ${preview.refs.item.display}`);
     console.log("");
-    console.log(`Target week:   ${preview.week.startDate} → ${preview.week.endDate} (id=${preview.week.id}, version=${preview.week.version})`);
-    console.log(`Target cell:   ${DAY_NAMES[day]} = ${preview.hours}  (billable=${preview.billable ? "yes" : "no"})`);
+    console.log(`${color.label("Target week:  ")} ${preview.week.startDate} → ${preview.week.endDate} (id=${preview.week.id}, version=${preview.week.version})`);
+    console.log(`${color.label("Target cell:  ")} ${DAY_NAMES[day]} = ${preview.hours}  (billable=${preview.billable ? "yes" : "no"})`);
     if (preview.merge === "merge") {
-      console.log(`Merge plan:    update existing row (current total ${preview.existingRowTotal}); no new row`);
+      console.log(`${color.label("Merge plan:   ")} ${color.info("update existing row")} (current total ${preview.existingRowTotal})`);
     } else {
-      console.log(`Merge plan:    create NEW row — no existing (customer, task, item) match on this week`);
+      console.log(`${color.label("Merge plan:   ")} ${color.info("create NEW row")} — no existing (customer, task, item) match on this week`);
     }
-    console.log(`POST body:     ${preview.body.toString().length} bytes, ${preview.body.getAll("timeitemdata").length > 0 ? "timeitemdata present" : "no timeitemdata"}`);
+    console.log(color.dim(`POST body:     ${preview.body.toString().length} bytes`));
     return;
   }
 
@@ -66,12 +67,12 @@ export async function timeAdd(app: AppContext, args: TimeAddArgs): Promise<void>
     ? `Merged into existing row (customer+task+item match)`
     : `Created new row`;
   console.log(
-    `${action} on ${result.form.startDate}, ${DAY_NAMES[day]} = ${args.hours}`,
+    color.ok(`${action} on ${result.form.startDate}, ${DAY_NAMES[day]} = ${args.hours}`),
   );
-  console.log(`  customer: ${result.row.customer.display}`);
-  if (result.row.task) console.log(`  task:     ${result.row.task.display}`);
-  if (result.row.item) console.log(`  item:     ${result.row.item.display}`);
-  console.log(`  row total: ${result.row.total}`);
+  console.log(`  ${color.label("customer:")}  ${result.row.customer.display}`);
+  if (result.row.task) console.log(`  ${color.label("task:    ")}  ${result.row.task.display}`);
+  if (result.row.item) console.log(`  ${color.label("item:    ")}  ${result.row.item.display}`);
+  console.log(`  ${color.label("row total:")} ${color.bold(result.row.total)}`);
 }
 
 /** Look up a Ref by ID from the recent cache. Returns undefined if no ID flag

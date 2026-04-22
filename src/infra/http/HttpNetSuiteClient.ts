@@ -1,4 +1,5 @@
 import makeFetchCookie from "fetch-cookie";
+import { AuthRequiredError, BotChallengeError } from "../../errors.js";
 import type { CookieStore } from "../storage/CookieStore.js";
 import type { NetSuiteClient, RequestOptions } from "./NetSuiteClient.js";
 
@@ -47,9 +48,32 @@ export class HttpNetSuiteClient implements NetSuiteClient {
         redirect: "follow",
         signal: opts.signal,
       });
+      detectAuthFailure(response);
       return response;
     } finally {
       await this.opts.cookieStore.save(jar);
     }
+  }
+}
+
+/** Inspect a response for the signals that mean "you're no longer authenticated"
+ *  and translate them into a typed error so the top-level catch can print a
+ *  single friendly message. Two cases we detect:
+ *  1. The redirect chain landed on `/app/login/...` — the server bounced us
+ *     to the login page because the session is gone.
+ *  2. HTTP 403 — Akamai's bot-shield challenge. Distinct fix (re-run login to
+ *     refresh the bot-token cookie) so it gets its own error class. */
+function detectAuthFailure(response: Response): void {
+  if (response.status === 403) {
+    throw new BotChallengeError();
+  }
+  try {
+    const url = new URL(response.url);
+    if (url.pathname.startsWith("/app/login/")) {
+      throw new AuthRequiredError("redirected to login page");
+    }
+  } catch (err) {
+    if (err instanceof AuthRequiredError) throw err;
+    // URL parse failed — skip detection rather than mask the real error.
   }
 }

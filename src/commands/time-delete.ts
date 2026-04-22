@@ -1,6 +1,7 @@
 import { dayIndexFromName, DAY_NAMES, type DayIndex, type Ref } from "../domain/timesheet.js";
 import type { DeleteEntryInput, WeekSelector } from "../services/TimesheetService.js";
 import type { AppContext } from "../compose.js";
+import { color } from "../render/color.js";
 
 export type TimeDeleteArgs = {
   week: WeekSelector;
@@ -40,29 +41,29 @@ export async function timeDelete(app: AppContext, args: TimeDeleteArgs): Promise
 
   if (args.dryRun) {
     const preview = await app.timesheetService.previewDelete(input);
-    console.log("DRY RUN — no POST will be made.\n");
-    console.log("Resolved refs:");
-    console.log(`  customer: ${preview.refs.customer.id.padEnd(8)} ${preview.refs.customer.display}`);
-    console.log(`  task:     ${preview.refs.task.id.padEnd(8)} ${preview.refs.task.display}`);
-    console.log(`  item:     ${preview.refs.item.id.padEnd(8)} ${preview.refs.item.display}`);
+    console.log(color.info("DRY RUN — no POST will be made.\n"));
+    console.log(color.bold("Resolved refs:"));
+    console.log(`  ${color.label("customer:")} ${preview.refs.customer.id.padEnd(8)} ${preview.refs.customer.display}`);
+    console.log(`  ${color.label("task:    ")} ${preview.refs.task.id.padEnd(8)} ${preview.refs.task.display}`);
+    console.log(`  ${color.label("item:    ")} ${preview.refs.item.id.padEnd(8)} ${preview.refs.item.display}`);
     console.log("");
-    console.log(`Target week:   ${preview.week.startDate} → ${preview.week.endDate} (id=${preview.week.id}, version=${preview.week.version})`);
-    console.log(`Target cell:   ${DAY_NAMES[day]}`);
-    console.log(`Clearing:      ${preview.before} → (empty)`);
-    console.log(`Row total:     ${preview.rowTotalBefore} → ${preview.rowTotalAfter || "0:00"}`);
-    console.log(`POST body:     ${preview.body.toString().length} bytes`);
+    console.log(`${color.label("Target week: ")} ${preview.week.startDate} → ${preview.week.endDate} (id=${preview.week.id}, version=${preview.week.version})`);
+    console.log(`${color.label("Target cell: ")} ${DAY_NAMES[day]}`);
+    console.log(`${color.label("Clearing:    ")} ${preview.before} → (empty)`);
+    console.log(`${color.label("Row total:   ")} ${preview.rowTotalBefore} → ${preview.rowTotalAfter || "0:00"}`);
+    console.log(color.dim(`POST body:    ${preview.body.toString().length} bytes`));
     return;
   }
 
   const result = await app.timesheetService.deleteEntry(input);
   console.log(
-    `Cleared ${DAY_NAMES[day]} on ${result.form.startDate}: ${result.before} → (empty)`,
+    color.ok(`Cleared ${DAY_NAMES[day]} on ${result.form.startDate}: ${result.before} → (empty)`),
   );
   if (result.row) {
-    console.log(`  customer:  ${result.row.customer.display}`);
-    console.log(`  row total: ${result.row.total || "0:00"}`);
+    console.log(`  ${color.label("customer: ")} ${result.row.customer.display}`);
+    console.log(`  ${color.label("row total:")} ${color.bold(result.row.total || "0:00")}`);
   } else {
-    console.log(`  row removed by server (all cells empty and no retained timebills)`);
+    console.log(color.dim(`  row removed by server (all cells empty, no retained timebills)`));
   }
 }
 

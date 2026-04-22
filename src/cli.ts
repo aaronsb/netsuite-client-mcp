@@ -2,6 +2,8 @@
 import { Command } from "commander";
 import { buildApp, type AppContext } from "./compose.js";
 import { ConfigInvalidError, ConfigMissingError, loadConfig } from "./config.js";
+import { AuthRequiredError, BotChallengeError } from "./errors.js";
+import { color } from "./render/color.js";
 import { configInit } from "./commands/config-init.js";
 import { cookiesImport } from "./commands/cookies-import.js";
 import { findCustomers, findItems, findTasks } from "./commands/find.js";
@@ -81,7 +83,8 @@ const weeks = program.command("weeks").description("Weekly timesheet navigation.
 weeks
   .command("list")
   .description("List all available weekly timesheets.")
-  .action(async () => weeksList(await getApp()));
+  .option("--format <format>", "Output format: auto | table | plain", "auto")
+  .action(async (opts) => weeksList(await getApp(), { format: opts.format }));
 
 const time = program.command("time").description("Time entry read/write.");
 time
@@ -129,22 +132,31 @@ time
 program
   .command("recent")
   .description("List recently-used (customer, task, item) tuples — for quick copy into `ns time add --…-id`.")
-  .action(async () => recent(await getApp()));
+  .option("--format <format>", "Output format: auto | table | plain", "auto")
+  .action(async (opts) => recent(await getApp(), { format: opts.format }));
 
 const find = program.command("find").description("Search NetSuite for customers, tasks, or items (discovery).");
 find
   .command("customers")
   .description("List customer projects matching a query (blank = list all).")
   .argument("[query]", "Search term — typically the company name prefix (e.g. 'airbnb')")
-  .action(async (query) => findCustomers(await getApp(), query));
+  .option("--format <format>", "Output format: auto | table | plain", "auto")
+  .action(async (query, opts) =>
+    findCustomers(await getApp(), query, { format: opts.format }),
+  );
 
 find
   .command("tasks")
   .description("List tasks (cases/events) for a customer.")
   .requiredOption("-c, --customer <idOrQuery>", "Customer id or search term")
   .argument("[query]", "Optional task search term")
+  .option("--format <format>", "Output format: auto | table | plain", "auto")
   .action(async (query, opts) =>
-    findTasks(await getApp(), { customer: opts.customer, query }),
+    findTasks(await getApp(), {
+      customer: opts.customer,
+      query,
+      format: opts.format,
+    }),
   );
 
 find
@@ -152,8 +164,13 @@ find
   .description("List service items available for a customer.")
   .requiredOption("-c, --customer <idOrQuery>", "Customer id or search term")
   .argument("[query]", "Optional item search term")
+  .option("--format <format>", "Output format: auto | table | plain", "auto")
   .action(async (query, opts) =>
-    findItems(await getApp(), { customer: opts.customer, query }),
+    findItems(await getApp(), {
+      customer: opts.customer,
+      query,
+      format: opts.format,
+    }),
   );
 
 time
@@ -211,10 +228,18 @@ time
   );
 
 program.parseAsync(process.argv).catch((err) => {
+  if (err instanceof AuthRequiredError) {
+    console.error(color.err(err.message));
+    process.exit(3);
+  }
+  if (err instanceof BotChallengeError) {
+    console.error(color.err(err.message));
+    process.exit(3);
+  }
   if (err instanceof ConfigMissingError || err instanceof ConfigInvalidError) {
-    console.error(err.message);
+    console.error(color.err(err.message));
     process.exit(2);
   }
-  console.error(err instanceof Error ? err.message : err);
+  console.error(color.err(err instanceof Error ? err.message : String(err)));
   process.exit(1);
 });
