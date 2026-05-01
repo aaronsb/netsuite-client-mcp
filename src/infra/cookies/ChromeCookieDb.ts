@@ -17,11 +17,14 @@ const PBKDF2_SALT = "saltysalt";
 const PBKDF2_ITERATIONS = 1;
 const KEY_LENGTH_BYTES = 16;
 
-/** Cookie DB schema version 24 (Chrome 110-ish, 2023+) prefixes the
- *  decrypted plaintext with a 32-byte SHA-256 hash of the cookie's domain.
- *  Strip it before treating the rest as the cookie value. */
-const SCHEMA_VERSION_WITH_DOMAIN_HASH = 24;
-const DOMAIN_HASH_BYTES = 32;
+/** Recent Chrome (M-110+, cookie DB schema version 24+) prefixes decrypted
+ *  plaintext with a 32-byte hash derived from the cookie's identity (the
+ *  exact input is name+domain+path-ish; we don't try to recompute it
+ *  because the salting changes across forks). The schema_version gate
+ *  matches what slack-mcp does and is good enough in practice — older
+ *  Chromes simply don't have the prefix. */
+const SCHEMA_VERSION_WITH_HASH_PREFIX = 24;
+const HASH_PREFIX_BYTES = 32;
 
 /** A single decrypted cookie pulled from Chrome's store. Ready to feed into
  *  tough-cookie's `Cookie` constructor. */
@@ -205,8 +208,8 @@ function decryptCookieValue(
     return null;
   }
 
-  if (schemaVersion >= SCHEMA_VERSION_WITH_DOMAIN_HASH && plain.length > DOMAIN_HASH_BYTES) {
-    plain = plain.subarray(DOMAIN_HASH_BYTES);
+  if (schemaVersion >= SCHEMA_VERSION_WITH_HASH_PREFIX && plain.length > HASH_PREFIX_BYTES) {
+    plain = plain.subarray(HASH_PREFIX_BYTES);
   }
   // HTTP cookies are ByteString (Latin-1) per RFC 6265 / WHATWG Fetch — not
   // UTF-8. Decoding as utf-8 silently corrupts bytes >= 0x80 into U+FFFD,
@@ -277,8 +280,13 @@ export async function loadCookiesIntoJar(
     try {
       await jar.setCookie(cookie, url);
       kept++;
-    } catch {
+    } catch (err) {
       skipped++;
+      if (process.env.NS_DEBUG_COOKIES) {
+        console.error(
+          `[ns-cookies] dropped ${c.name} for ${hostNoDot}${cookie.path}: ${(err as Error).message}`,
+        );
+      }
     }
   }
   return { kept, skipped, encodedNames };

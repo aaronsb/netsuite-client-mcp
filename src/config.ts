@@ -33,8 +33,8 @@ export type BrowserProfile = {
    *  "Default", "Profile 1". For Firefox this is the profile name shown
    *  by `about:profiles`. */
   name: string;
-  /** Absolute path to the browser's user-data root. When empty, the login
-   *  flow falls back to its dedicated profile under STATE_DIR. */
+  /** Absolute path to the browser's user-data root. When empty, defaults
+   *  to the OS-standard location for the engine. */
   userDataDir: string;
 };
 
@@ -52,10 +52,8 @@ export type ResolvedConfig = {
   };
   browser: {
     headers: Record<string, string>;
-    /** Optional. When set, `ns login` reuses an existing OS browser profile
-     *  instead of the dedicated chromium-profile under STATE_DIR. The
-     *  browser must be closed first; Chromium-family browsers refuse to
-     *  open the same profile twice. */
+    /** Required for `ns login` to work — the OS browser profile we extract
+     *  NetSuite cookies from. Configure via `ns config browser-profile`. */
     profile?: BrowserProfile;
   };
 };
@@ -213,9 +211,15 @@ function expandHome(p: string): string {
 
 /** Splice a `[browser.profile]` section into raw config TOML text, replacing
  *  any existing one. Surgical to preserve hand-written comments elsewhere in
- *  the file — round-tripping through @iarna/toml would strip them. The
- *  commented-out template (`# [browser.profile]`) is left untouched because
- *  the search keys on a line that starts with `[`. */
+ *  the file — round-tripping through @iarna/toml would strip them.
+ *
+ *  Idempotent against three starting states:
+ *    1. Live `[browser.profile]` already present — replace its body.
+ *    2. Only the commented template stanza (`# [browser.profile]` plus
+ *       commented field lines) is present — replace the stanza in place
+ *       so we don't end up with both a confusing comment and a contradicting
+ *       live block.
+ *    3. Neither — append at end. */
 export function writeBrowserProfileSection(
   raw: string,
   profile: BrowserProfile,
@@ -227,22 +231,40 @@ export function writeBrowserProfileSection(
     `user_data_dir = "${escapeTomlString(profile.userDataDir)}"`;
 
   const lines = raw.split("\n");
-  const headIdx = lines.findIndex((l) => l.trimStart().startsWith("[browser.profile]"));
-  if (headIdx >= 0) {
+
+  // (1) Live section.
+  const liveHead = lines.findIndex((l) => l.trimStart().startsWith("[browser.profile]"));
+  if (liveHead >= 0) {
     let endIdx = lines.length;
-    for (let i = headIdx + 1; i < lines.length; i++) {
-      const line = lines[i] ?? "";
-      if (line.startsWith("[")) {
+    for (let i = liveHead + 1; i < lines.length; i++) {
+      if ((lines[i] ?? "").startsWith("[")) {
         endIdx = i;
         break;
       }
     }
-    // Drop trailing blank lines from the old section so replacement preserves spacing.
-    while (endIdx > headIdx + 1 && (lines[endIdx - 1] ?? "").trim() === "") endIdx--;
-    const next = [...lines.slice(0, headIdx), body, ...lines.slice(endIdx)];
-    return next.join("\n");
+    while (endIdx > liveHead + 1 && (lines[endIdx - 1] ?? "").trim() === "") endIdx--;
+    return [...lines.slice(0, liveHead), body, ...lines.slice(endIdx)].join("\n");
   }
-  // Append. Ensure a single blank line of separation.
+
+  // (2) Commented template stanza: `# [browser.profile]` plus subsequent
+  //     comment/blank lines, ending at the first non-comment-non-blank line.
+  const commentedHead = lines.findIndex((l) => /^\s*#\s*\[browser\.profile\]/.test(l));
+  if (commentedHead >= 0) {
+    let endIdx = commentedHead + 1;
+    while (endIdx < lines.length) {
+      const line = lines[endIdx] ?? "";
+      const trimmed = line.trim();
+      if (trimmed === "" || trimmed.startsWith("#")) {
+        endIdx++;
+        continue;
+      }
+      break;
+    }
+    while (endIdx > commentedHead + 1 && (lines[endIdx - 1] ?? "").trim() === "") endIdx--;
+    return [...lines.slice(0, commentedHead), body, ...lines.slice(endIdx)].join("\n");
+  }
+
+  // (3) Append.
   const trimmed = raw.replace(/\s*$/, "");
   return `${trimmed}\n\n${body}\n`;
 }
@@ -284,10 +306,8 @@ export const CONFIG_TEMPLATE = `# netsuite-cli config
 account_id = "1234567"
 
 [auth]
-# Which login flow to use.
-#   "okta"   — launches Playwright and navigates to your Okta app-chiclet URL.
-#              Required if your company uses Okta SSO for NetSuite.
-# "native" (NetSuite's built-in login form) is not yet implemented.
+# Reserved. Login is always cookie extraction from the configured
+# [browser.profile]; this field is kept so older configs still parse.
 login_flow = "okta"
 
 [okta]
@@ -305,14 +325,10 @@ user_agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Ge
 sec_ch_ua = '"Google Chrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"'
 sec_ch_ua_platform = "Linux"
 
-# [browser.profile] (optional)
-# Reuse one of your existing browser profiles for the \`ns login\` flow so
-# you land on a Chrome you recognize — bookmarks, signed-in Google account,
-# saved Okta MFA factors and all. When this section is absent, \`ns login\`
-# uses a dedicated profile under $XDG_STATE_HOME/netsuite-cli.
-#
-# Caveat: close all windows of this profile before running \`ns login\` —
-# Chrome refuses to open the same profile twice.
+# [browser.profile] — required for \`ns login\`.
+# Pick the OS browser profile we should read NetSuite cookies out of.
+# Easiest path: \`ns config browser-profile list\` then \`set <#>\`. Hand-
+# editing is fine if you know the exact profile-directory name.
 #
 # engine            "chrome" today. "edge" / "firefox" reserved for future use.
 # name              Profile-directory name. In Chrome, see chrome://version
@@ -322,9 +338,4 @@ sec_ch_ua_platform = "Linux"
 #                     linux:   ~/.config/google-chrome
 #                     macos:   ~/Library/Application Support/Google/Chrome
 #                     windows: %LOCALAPPDATA%\\Google\\Chrome\\User Data
-#
-# [browser.profile]
-# engine = "chrome"
-# name = "Default"
-# user_data_dir = ""
 `;

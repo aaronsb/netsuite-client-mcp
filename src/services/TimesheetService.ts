@@ -15,6 +15,11 @@ import { findRow, sumHours, type TimesheetMutation } from "./TimesheetMutation.j
 const LIST_PATH = "/app/accounting/transactions/weeklytimelist.nl";
 const FORM_PATH = "/app/accounting/transactions/time/weeklytimebill.nl";
 
+/** Cap on how many recent weeks `findTemplateRow` will fetch when the
+ *  current week is empty. NetSuite's rolling retention is typically ~6
+ *  weeks; 10 covers the rolling window + a margin. */
+const TEMPLATE_ROW_SCAN_LIMIT = 10;
+
 export type WeekSelector =
   | { kind: "id"; id: string }
   | { kind: "date"; startDate: string }
@@ -403,20 +408,28 @@ export class TimesheetService {
   }
 
   /** Locate a row whose rawFields can seed a new row's employee-level
-   *  defaults. Prefer the current form; fall back to recent weeks
-   *  (descending) for the first row found. Returns undefined when the user
-   *  has never saved a row anywhere — at which point the server-side
-   *  backfill from employee profile is unreliable. */
-  private async findTemplateRow(currentForm: TimesheetForm): Promise<TimesheetRow | undefined> {
-    if (currentForm.rows.length > 0) return currentForm.rows[0];
+   *  defaults. Prefer the current form; fall back to up to ~10 most recent
+   *  weeks (caps the latency on a fresh user). Throws with an actionable
+   *  message when nothing is found — saving a new row with empty rawFields
+   *  hits NetSuite's "2xx but row dropped silently" failure mode that this
+   *  whole template seeding exists to avoid. */
+  private async findTemplateRow(currentForm: TimesheetForm): Promise<TimesheetRow> {
+    if (currentForm.rows.length > 0) return currentForm.rows[0]!;
     const weeks = await this.listWeeks();
-    const sorted = [...weeks].sort((a, b) => b.startDate.localeCompare(a.startDate));
+    const sorted = [...weeks]
+      .sort((a, b) => b.startDate.localeCompare(a.startDate))
+      .slice(0, TEMPLATE_ROW_SCAN_LIMIT);
     for (const w of sorted) {
       if (w.id === currentForm.id) continue;
       const f = await this.showWeek({ kind: "id", id: w.id });
-      if (f.rows.length > 0) return f.rows[0];
+      if (f.rows.length > 0) return f.rows[0]!;
     }
-    return undefined;
+    throw new Error(
+      `No prior saved row found in the last ${TEMPLATE_ROW_SCAN_LIMIT} weeks. ` +
+        `NetSuite needs an existing row to seed employee-level defaults from ` +
+        `(billingclass, department, billingsubsidiary, …). ` +
+        `Save one row manually in the NetSuite UI, then re-run \`ns time add\`.`,
+    );
   }
 
   private async resolveWeekId(selector: WeekSelector): Promise<string> {

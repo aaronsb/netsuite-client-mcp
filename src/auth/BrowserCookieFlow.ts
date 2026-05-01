@@ -11,9 +11,11 @@ import type { LoginFlow } from "./LoginFlow.js";
 import type { BrowserProfile } from "../config.js";
 
 /** Cookie names that, when present and non-empty, indicate a live NetSuite
- *  session. JSESSIONID is the session id; NS_VER pegs the server version.
- *  Akamai bot-shield (_abck, bm_sz) co-travels with these on every request. */
-const REQUIRED_COOKIE_NAMES = ["JSESSIONID"];
+ *  session. JSESSIONID is the session id; NS_VER pegs the server version
+ *  (its absence has bitten saves before, so check it too). Akamai bot-shield
+ *  cookies (_abck, bm_sz) co-travel and are validated implicitly via the
+ *  first authenticated request after extraction. */
+const REQUIRED_COOKIE_NAMES = ["JSESSIONID", "NS_VER"];
 
 /**
  * Browser-cookie login: read cookies that already exist in the user's real

@@ -90,11 +90,6 @@ export class SublistCodec {
     fields[layout.indexOf("memo")] = row.memo;
     fields[layout.indexOf("linechanged")] = row.linechanged ? "T" : "F";
     fields[layout.indexOf("hourstotal")] = row.total;
-    // `editable` from a template row may be F (locked/Approved week) — that
-    // tells the server "skip this row". Force T on every encoded row; the
-    // server flips it back to F when it later locks the week.
-    const editableIdx = layout.fieldNames.indexOf("editable");
-    if (editableIdx >= 0) fields[editableIdx] = "T";
     for (let d = 0; d < 7; d++) {
       const day = d as DayIndex;
       const cell = row.cells[d];

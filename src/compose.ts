@@ -60,9 +60,7 @@ function buildLoginFlow(config: ResolvedConfig): LoginFlow {
   // with `ns config browser-profile list` and `set <id>`.
   if (!config.browser.profile) {
     throw new Error(
-      "[browser.profile] is not configured. Run `ns config browser-profile list` to see your browsers, " +
-        "then `ns config browser-profile set <#>` to pin one. " +
-        `(auth.login_flow="${config.auth.loginFlow}" was honored before but no longer applies — cookie extraction is the only login path.)`,
+      "[browser.profile] is not configured. Run `ns config browser-profile list`, then `set <#>` to pin one.",
     );
   }
   return new BrowserCookieFlow();

@@ -30,13 +30,28 @@ export class TimesheetMutation {
     rows: readonly TimesheetRow[],
     action: "save" | "submit" = "save",
   ): URLSearchParams {
+    // `editable` on rows inherited from Approved/locked weeks comes through
+    // as F and tells the server "skip this row". Force T at encode time so
+    // every save-time row is treated as writable; the server flips it back
+    // to F when it locks the week.
+    const editableIdx = form.layout.fieldNames.indexOf("editable");
+    const writable: TimesheetRow[] =
+      editableIdx >= 0
+        ? rows.map((r) => {
+            if (r.rawFields[editableIdx] === "T") return r;
+            const next = [...r.rawFields];
+            next[editableIdx] = "T";
+            return { ...r, rawFields: Object.freeze(next) };
+          })
+        : [...rows];
+
     const body = new URLSearchParams();
     for (const [k, v] of Object.entries(form.topLevelFields)) {
       body.set(k, v);
     }
-    body.set("timeitemdata", this.codec.encodeTimeitemData(rows, form.layout));
-    body.set("totalhours", sumHours(rows.flatMap((r) => r.cells.map((c) => c.hours ?? ""))));
-    body.set("nexttimeitemidx", String(rows.length + 1));
+    body.set("timeitemdata", this.codec.encodeTimeitemData(writable, form.layout));
+    body.set("totalhours", sumHours(writable.flatMap((r) => r.cells.map((c) => c.hours ?? ""))));
+    body.set("nexttimeitemidx", String(writable.length + 1));
     if (action === "save") {
       body.set("submitter", "Save");
       body.delete("savesubmit");
@@ -49,11 +64,9 @@ export class TimesheetMutation {
 
   /** Build a fresh TimesheetRow seeded from a template row's employee-level
    *  defaults (billingclass, billingsubsidiary, employeesub, internalemployee,
-   *  timetype, isbillableenabled, taskbillingclassslave). When no template is
-   *  available the rawFields are all empty and the server has to backfill
-   *  everything from the employee profile — that path is unreliable for new
-   *  (customer, task, item) tuples, so callers should always try to find a
-   *  template first. */
+   *  timetype, isbillableenabled, taskbillingclassslave). The template is
+   *  required — saving a new row with empty rawFields hits NetSuite's silent-
+   *  drop failure mode. Callers locate one via `findTemplateRow`. */
   buildNewRow(input: BuildNewRowInput): TimesheetRow {
     const cells: TimesheetCell[] = [];
     for (let d = 0; d < 7; d++) {
@@ -90,17 +103,26 @@ export type BuildNewRowInput = {
   billable: boolean;
   memo: string;
   rowWidth: number;
-  template?: TimesheetRow;
+  /** Source for employee-level defaults (billingclass, department, …). */
+  template: TimesheetRow;
   layout: RowLayout;
 };
 
-/** Names of fields cleared when seeding a new row from a template row's
- *  rawFields. Two categories:
- *  1. Per-(customer, task, item) state — must come from the new refs, not
- *     leak from the template (price/rate/projecttaskassignment/customcols).
- *  2. Per-row lifecycle state that's invalid to inherit — `editable=F` on
- *     rows from Approved/locked weeks, lifecycle flags, and `id`. */
-const PER_TASK_FIELDS: readonly string[] = [
+/** Stock NetSuite fields cleared when seeding a new row from a template
+ *  row's rawFields. Two categories:
+ *   1. Per-(customer, task, item) state — must come from the new refs, not
+ *      leak from the template (price/rate/projecttaskassignment).
+ *   2. Per-row lifecycle state that's invalid to inherit — `editable=F`
+ *      on rows from Approved/locked weeks, lifecycle flags, and `id`.
+ *
+ *  Tenant-specific custom columns (`custcol_…`, `cseg_…`) are matched by
+ *  prefix in `makeRawFields` rather than enumerated here, because each
+ *  account's custom form has a different set and the old hardcoded list
+ *  was Praecipio-specific. Anything else (employee defaults like
+ *  billingclass, department, billingsubsidiary, internalemployee,
+ *  timetype, isbillableenabled, taskbillingclassslave) is intentionally
+ *  inherited so the new row carries the same employee context. */
+const PER_ROW_FIELDS: ReadonlySet<string> = new Set([
   "id",
   "casetaskevent",
   "casetaskevent_display",
@@ -115,12 +137,6 @@ const PER_TASK_FIELDS: readonly string[] = [
   "memo",
   "rejectionnote",
   "approvalstatus",
-  "custcol_timebill_tempo_worklog_id",
-  "custcol_sna_acct_key",
-  "custcol_timebill_tempo_cloud_wrklg_id",
-  "cseg_paactivitycode",
-  "custcol_sna_billing_rate",
-  "custcol_timebill_issue_id",
   "projecttaskassignment",
   "linechanged",
   "hourstotal",
@@ -128,22 +144,26 @@ const PER_TASK_FIELDS: readonly string[] = [
   "outsideprojectplan",
   "supervisorapproval",
   "lastselectedbillable",
-];
+]);
 
 function makeRawFields(
   width: number,
-  template: TimesheetRow | undefined,
+  template: TimesheetRow,
   layout: RowLayout,
 ): string[] {
-  const fields = template
-    ? [...template.rawFields]
-    : Array.from({ length: width }, () => "");
+  const fields = [...template.rawFields];
   while (fields.length < width) fields.push("");
-  if (!template) return fields;
 
-  for (const name of PER_TASK_FIELDS) {
-    const idx = layout.fieldNames.indexOf(name);
-    if (idx >= 0) fields[idx] = "";
+  // Clear known per-row state explicitly named in PER_ROW_FIELDS, plus any
+  // tenant-specific column whose name starts with `custcol_` or `cseg_`.
+  // Default-deny on customs reverses the failure mode from "silently leak
+  // a stale per-task value across customer+task+item lines" to "the server-
+  // side cascade fills it correctly from the new task's assignment record".
+  for (let i = 0; i < layout.fieldNames.length; i++) {
+    const name = layout.fieldNames[i]!;
+    if (PER_ROW_FIELDS.has(name) || name.startsWith("custcol_") || name.startsWith("cseg_")) {
+      fields[i] = "";
+    }
   }
   // Per-day cell groups: the codec rewrites these from `cells`, but blanking
   // them here ensures a partially-filled template doesn't bleed stale day
