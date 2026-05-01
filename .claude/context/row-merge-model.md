@@ -2,10 +2,10 @@
 
 ## Surprise: rows are keyed by (customer, task, item), not by time entry
 
-When we captured three saves of the same Weekly Timesheet (id=84727):
+When we captured three saves of the same Weekly Timesheet (example id=80000):
 
-- **Save 1** — added Wed 1h for Airbnb → 1 row in `timeitemdata`
-- **Save 2** — added Tue 1h for same Airbnb customer/task/item → 2 rows in `timeitemdata` (the browser submitted them as separate rows)
+- **Save 1** — added Wed 1h for a customer → 1 row in `timeitemdata`
+- **Save 2** — added Tue 1h for the same customer/task/item → 2 rows in `timeitemdata` (the browser submitted them as separate rows)
 - **Save 3** — loaded the saved sheet for editing → **only 1 row in `timeitemdata`** with hours populated across multiple day columns
 
 The server collapsed save 2's two rows into one because they share the same `(customer, task, item)` tuple. On reload, the browser renders one logical row with per-day cells, and on next Save that's what gets re-serialized.
@@ -70,18 +70,18 @@ Practical rule for CLI: always GET the form fresh immediately before a POST; nev
 - Total Hours column
 - Approval Status column
 
-For the current user (Aaron), 6 timesheets shown: one per week Mon 3/16 through Mon 4/20/2026. So it's roughly 6-week rolling window (probably per NetSuite's retention setting for this role).
+On the reference account, 6 timesheets were returned — one per week Mon 3/16 through Mon 4/20/2026. So it's roughly a 6-week rolling window (probably per NetSuite's retention setting for this role).
 
 **CLI navigation pattern:** GET list → parse HTML → find row by `startDate` → follow Edit link.
 
 ## Minimum row payload for CLI writes
 
-Not yet empirically verified, but inferred from captures. Probably-required fields for a new row:
+Not yet empirically verified, but inferred from captures. Probably-required fields for a new row (ids shown are placeholders):
 
 - `id=` (empty for new)
-- `customer=18377`, `customer_display=...` (required by schema)
-- `casetaskevent=1077851`, `casetaskevent_display=...`
-- `item=944`, `item_display=...`
+- `customer=10001`, `customer_display=...` (required by schema)
+- `casetaskevent=500001`, `casetaskevent_display=...`
+- `item=900`, `item_display=...`
 - `isbillable=T`
 - `hours{N}="H:MM"` for the target day; empty for others
 - `linechanged=T`

@@ -24,7 +24,7 @@ Undocumented. Used by the NetSuite UI for dynamic data fetches. Not a public API
 {
   "at": 43142,        // absolute session seconds remaining (~12h typical)
   "it": 10790,        // idle seconds remaining (~3h typical — NOT 5min as user originally suspected)
-  "rs": [{"c":"7577382","e":17663,"r":2125,"a":true}],  // role stack
+  "rs": [{"c":"1234567","e":99999,"r":2000,"a":true}],  // role stack (company / employee / role ids)
   "un": false,        // true = unauthenticated
   "ct": "..."         // fresh CSRF token — matches the `_csrf` hidden field in forms
 }
@@ -46,7 +46,7 @@ Undocumented. Used by the NetSuite UI for dynamic data fetches. Not a public API
 - Action: same URL
 - ~212 inputs, most hidden
 - CSRF field: `_csrf` (same value as session-status.json `ct`)
-- Key identity: `employee=17663, type=timesheet, id=84727, trandate=4/20/2026`
+- Key identity: `employee={employee_id}, type=timesheet, id={timesheet_id}, trandate=4/20/2026`
 - Submit buttons: `savesubmit` (Submit), `submitter` (Save), `submitnew` (Save & New)
 
 **Sublist (the grid):** rows use repeating field names with line indices (NetSuite sublist convention — `timeitem{N}_{fieldname}`) plus machine-state fields. Not JSON; needs reverse-engineering per-field to POST directly.

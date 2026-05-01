@@ -2,12 +2,16 @@
 
 ## Account
 
-- **Account ID / subdomain:** `7577382`
-- **Base host:** `7577382.app.netsuite.com`
-- **Post-login landing URL:** `https://7577382.app.netsuite.com/app/center/card.nl?sc=-46&whence=`
+> Examples below use a placeholder account id of `1234567`. At runtime the
+> real id comes from `$XDG_CONFIG_HOME/netsuite-cli/config.toml`
+> (`netsuite.account_id`) and is never hardcoded.
+
+- **Account ID / subdomain:** `1234567` (example)
+- **Base host:** `1234567.app.netsuite.com`
+- **Post-login landing URL:** `https://1234567.app.netsuite.com/app/center/card.nl?sc=-46&whence=`
   - `/app/center/card.nl` is the dashboard/"center" page
   - `sc=-46` is the standard center-card parameter for the default dashboard
-  - Successful detection of this URL (or any URL on `7577382.app.netsuite.com` that isn't the login page) is the signal login is complete
+  - Successful detection of this URL (or any URL on `{account_id}.app.netsuite.com` that isn't the login page) is the signal login is complete
 
 ## Session behavior
 

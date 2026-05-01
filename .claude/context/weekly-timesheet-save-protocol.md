@@ -1,6 +1,11 @@
 # Weekly Timesheet save protocol (reverse-engineered 2026-04-22)
 
-Captured a real Save (not Submit) of a 1-hour Airbnb row on Wed 4/22 of week-of 4/20/2026.
+Captured a real Save (not Submit) of a 1-hour row on Wed 4/22 of week-of 4/20/2026.
+
+> All internal ids below (account, employee, role, customer, task, item,
+> timesheet, etc.) are **placeholder/example values**. Real ids live in the
+> runtime config / server state and should never be committed back into this
+> document.
 
 ## Endpoint
 
@@ -16,19 +21,19 @@ Redirect target is the same timesheet in view mode (no `e=T`), confirming succes
 | Field | Value (this session) | Notes |
 |---|---|---|
 | `submitter` | `Save` | button clicked; for submit-for-approval use `savesubmit=Submit` |
-| `employee` | `17663` | Aaron's employee id |
+| `employee` | `99999` | the signed-in employee id |
 | `trandate` | `4/20/2026` | Monday of the target week |
 | `type` | `timesheet` | record type |
-| `id` | `84727` | existing weekly timesheet record id |
+| `id` | `80000` | existing weekly timesheet record id |
 | `_csrf` | `tlisRuBKGSV...` | **matches session-status.json `ct`** — same token |
 | `customform` | `466` | form layout id |
 | `startdate` | `4/20/2026` | Monday |
 | `enddate` | `4/26/2026` | Sunday |
 | `timesheetnumdays` | `7` | |
 | `subsidiary` | `3` | |
-| `nluser` / `nlrole` / `nldept` / `nlloc` / `nlsub` | `17663` / `2125` / `17` / `0` / `3` | identity context |
+| `nluser` / `nlrole` / `nldept` / `nlloc` / `nlsub` | `99999` / `2000` / `10` / `0` / `3` | identity context |
 | `baserecordtype` | `timesheet` | |
-| `_eml_nkey_` | `7577382~17663~2125~N` | composite `company~employee~role~env` |
+| `_eml_nkey_` | `1234567~99999~2000~N` | composite `company~employee~role~env` |
 | `version` | `1` | |
 | `allocatedhours` | `39.80265` | pre-calculated for the week |
 | `workcalendarhours` | `40` | |
@@ -51,32 +56,32 @@ Four parallel top-level fields describe the grid:
 | Field | Content |
 |---|---|
 | `timeitemfields` | field names: `id\x01employeesub\x01customer_display\x01customer\x01...` |
-| `timeitemdata` | values: `\x013\x012026 Airbnb, Inc. : Airbnb - Custom App Build\x0118377\x01...\x02\x013\x01...` |
+| `timeitemdata` | values: `\x013\x012026 Acme Corp : Acme - Custom App Build\x0110001\x01...\x02\x013\x01...` |
 | `timeitemtypes` | data types: `integer\x01select\x01text\x01integer\x01text\x01...` |
 | `timeitemflags` | per-field bitflags: `2\x010\x018\x010\x018\x010\x01...` |
 | `timeitemparents` | field hierarchy for dependent dropdowns (e.g. `customer → project task`) |
 | `timeitemorigtypes`, `timeitemfieldsets`, `timeitemlabels` | additional metadata |
 
-The data row for the 1-hour Airbnb save:
+The data row for the 1-hour save (all ids are example placeholders):
 
 ```
 (empty id)
 3                                     → employeesub
-2026 Airbnb, Inc. : Airbnb - Custom App Build  → customer_display
-18377                                 → customer (INTERNAL ID — Airbnb project)
+2026 Acme Corp : Acme - Custom App Build  → customer_display
+10001                                 → customer (INTERNAL ID — customer/project)
 Consulting Engagement (Project Task)  → casetaskevent_display
-1077851                               → casetaskevent (task id)
+500001                                → casetaskevent (task id)
 Professional Services : Consulting Services  → item_display
-944                                   → item (service item id)
+900                                   → item (service item id)
 T                                     → isbillable
 (Custom)                              → price_display
 -1                                    → price (-1 means custom)
-131.33                                → rate
+100.00                                → rate (example)
 T                                     → overriderate
 (empty memo, rejection, approval, custcol fields)
 Principal                             → billingclass
 Delivery : ProServ                    → department_display
-17                                    → department (id)
+10                                    → department (id)
 (empty location, team, tempo, jira, etc.)
 3                                     → billingsubsidiary
 (empty class, timemodified)
@@ -90,7 +95,7 @@ F T T                                 → isexempt isproductive isutilized
 (rest empty for Wed/Thu/Fri/Sat/Sun)
 1:00                                  → hourstotal
 T                                     → editable
-1193491                               → projecttaskassignment
+700001                                → projecttaskassignment
 A                                     → timetype
 T                                     → isbillableenabled
 (empty lastselectedbillable)
@@ -101,21 +106,21 @@ T                                     → linechanged  ← KEY: indicates row wa
 
 Then a `\x02` row separator and a blank template row with just employee defaults.
 
-## Key internal IDs captured from this session
+## Example internal IDs (shape only — real values vary per account)
 
-| Thing | Internal ID |
+| Thing | Example ID |
 |---|---|
-| Aaron's employee record | `17663` |
-| Aaron's role (customrole2125 "EMPLOYEE") | `2125` |
-| Subsidiary (Praecipio Consulting) | `3` |
-| Department "Delivery : ProServ" | `17` |
-| **Customer/project "2026 Airbnb, Inc. : Airbnb - Custom App Build"** | **`18377`** |
-| **Task "Consulting Engagement (Project Task)"** | **`1077851`** |
-| Service item "Professional Services : Consulting Services" | `944` |
-| Project task assignment | `1193491` |
+| Employee record | `99999` |
+| Role (`customroleNNNN` "EMPLOYEE") | `2000` |
+| Subsidiary | `3` |
+| Department "Delivery : ProServ" | `10` |
+| **Customer/project "2026 Acme Corp : Acme - Custom App Build"** | **`10001`** |
+| **Task "Consulting Engagement (Project Task)"** | **`500001`** |
+| Service item "Professional Services : Consulting Services" | `900` |
+| Project task assignment | `700001` |
 | Billing class "Principal" | (string, not id) |
 | Form layout (Weekly Timesheet custom form) | `466` |
-| Current week timesheet (week of 4/20/2026) | `84727` |
+| Current week timesheet (week of 4/20/2026) | `80000` |
 
 ## Session state machinery
 
@@ -123,19 +128,27 @@ Then a `\x02` row separator and a blank template row with just employee defaults
 - **Auth cookies needed**: `JSESSIONID`, `NS_VER`, `_abck`, `bm_sz`, `lastUser`, `jsid_own`. The first two are NetSuite-native; `_abck` + `bm_sz` are Akamai bot-shield.
 - **Nothing else stateful** in the URL — once you have the cookies and CSRF, the form POST is self-contained.
 
-## Custom Praecipio client script (fires during entry, not submit)
+## Account-local client script (fires during entry, not submit)
 
-`/app/common/scripting/ClientScriptHandler.nl?script=customscript_sna_prc_cs_project_customzn&deploy=customdeploy_cs_proj_customzn_timesheet`
+On the reference account a customer-installed client script deployment
+fires during cell edits, e.g.:
+
+`/app/common/scripting/ClientScriptHandler.nl?script=customscript_<vendor>_cs_project_customzn&deploy=customdeploy_cs_proj_customzn_timesheet`
 
 POST body example: `jrid=4&jrmethod=remoteObject.assertValidSearchType&jrparams=["projecttask"]`
 
-Fires 4× during entry (likely on customer, case/task, service item, hours field changes). Appears inert — just validation asserts. An automation client can almost certainly skip it.
+Fires 4× during entry (likely on customer, case/task, service item, hours
+field changes). Appears inert — just validation asserts. An automation
+client can almost certainly skip it. The script id/deploy id are
+per-account and will differ (or be absent) on other accounts — no
+hardcoded references in this CLI.
 
 ## Autocomplete (customer search)
 
-`GET /app/accounting/transactions/time/weeklytimebill.nl?cf=466&e=T&q=customer&id={id}&machine=timeitem&t=timeitem:customer&optns_only=T&si_employee=17663&st={searchTerm}`
+`GET /app/accounting/transactions/time/weeklytimebill.nl?cf=466&e=T&q=customer&id={id}&machine=timeitem&t=timeitem:customer&optns_only=T&si_employee={employee_id}&st={searchTerm}`
 
-Returns HTML (not JSON) — would need parsing. Useful for resolving a name like "airbnb" to the internal ID 18377 on fresh sessions.
+Returns HTML (not JSON) — would need parsing. Useful for resolving a name
+like "acme" to an internal customer id on fresh sessions.
 
 ## Implications for automation architecture
 
@@ -152,7 +165,7 @@ Returns HTML (not JSON) — would need parsing. Useful for resolving a name like
 - **Akamai may flag non-browser requests.** Must mirror User-Agent + sec-ch-ua* headers exactly.
 - **`linechanged=T` per row** is required to tell the server "this row was modified — save it." Forgetting this might cause silent no-op.
 - **Blank/default fields must be preserved** — not omitted. The sublist string length per row is fixed at ~85 fields.
-- **The custom client script** does not fire in pure-HTTP mode. If Praecipio later adds real validation there (not just asserts), submits could silently drift.
+- **The custom client script** does not fire in pure-HTTP mode. If the account's admins later add real validation there (not just asserts), submits could silently drift.
 
 **Minimum field set for a new row** (approximate):
 - `customer` (id), `casetaskevent` (id), `item` (id), `isbillable`, `hours{N}` for the target day(s), `linechanged=T`. Department/billing class/etc. can probably be left empty and the server backfills from employee defaults.

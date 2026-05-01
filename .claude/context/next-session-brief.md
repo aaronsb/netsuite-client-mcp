@@ -52,8 +52,8 @@ If any step fails, that's the first bug to fix before adding anything new.
 
 Currently hardcoded in `src/config.ts`:
 
-- `NETSUITE_ACCOUNT_ID = "7577382"`
-- `OKTA_LAUNCHER_URL` (Praecipio-specific)
+- `NETSUITE_ACCOUNT_ID` (account-specific)
+- `OKTA_LAUNCHER_URL` (tenant-specific)
 - `BROWSER_HEADERS.User-Agent` (platform-specific)
 - `BROWSER_HEADERS.Sec-Ch-Ua-Platform` (Linux)
 
@@ -61,10 +61,10 @@ Move to `$XDG_CONFIG_HOME/netsuite-cli/config.toml`. Format suggestion:
 
 ```toml
 [netsuite]
-account_id = "7577382"
+account_id = "1234567"  # your NetSuite account subdomain
 
 [okta]
-launcher_url = "https://praecipio.okta.com/home/netsuite/0oapcw12yrXhJDqqO357/82"
+launcher_url = "https://<company>.okta.com/home/netsuite/<appId>/<linkId>"
 
 [browser]
 user_agent = "Mozilla/5.0 ..."
