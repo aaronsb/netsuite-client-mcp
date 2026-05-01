@@ -18,11 +18,13 @@ const PBKDF2_ITERATIONS = 1;
 const KEY_LENGTH_BYTES = 16;
 
 /** Recent Chrome (M-110+, cookie DB schema version 24+) prefixes decrypted
- *  plaintext with a 32-byte hash derived from the cookie's identity (the
- *  exact input is name+domain+path-ish; we don't try to recompute it
- *  because the salting changes across forks). The schema_version gate
- *  matches what slack-mcp does and is good enough in practice — older
- *  Chromes simply don't have the prefix. */
+ *  plaintext with a 32-byte hash. Upstream Chrome's input is the cookie's
+ *  `host_key`, but a verify-then-strip attempt against `sha256(host_key)`
+ *  matched zero cookies in practice — Chromium forks (or our specific
+ *  Chrome build) appear to hash a different shape. Until we have time to
+ *  pin down the exact recipe per build, the schema-version gate is a
+ *  safe over-strip: if the prefix is there we drop it, if it isn't the
+ *  pre-M-110 paths don't reach this branch. Matches what slack-mcp does. */
 const SCHEMA_VERSION_WITH_HASH_PREFIX = 24;
 const HASH_PREFIX_BYTES = 32;
 

@@ -247,7 +247,12 @@ export function writeBrowserProfileSection(
   }
 
   // (2) Commented template stanza: `# [browser.profile]` plus subsequent
-  //     comment/blank lines, ending at the first non-comment-non-blank line.
+  //     comment/blank lines, ending at the first non-comment-non-blank
+  //     line. Legacy: `CONFIG_TEMPLATE` no longer emits this stanza, so
+  //     this branch only fires on configs from older `ns config init`
+  //     runs. Keep it as a no-cost forward-migration path; do not delete
+  //     as "dead" without first checking that all known config templates
+  //     are clear of commented `[browser.profile]` blocks.
   const commentedHead = lines.findIndex((l) => /^\s*#\s*\[browser\.profile\]/.test(l));
   if (commentedHead >= 0) {
     let endIdx = commentedHead + 1;
