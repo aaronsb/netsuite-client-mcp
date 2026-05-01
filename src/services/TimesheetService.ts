@@ -1,17 +1,16 @@
 import type {
   DayIndex,
-  TimesheetCell,
   TimesheetForm,
   TimesheetRow,
   TimesheetSummary,
   Ref,
 } from "../domain/timesheet.js";
 import type { NetSuiteClient } from "../infra/http/NetSuiteClient.js";
-import { FIELD_COUNT, type SublistCodec } from "../infra/parsing/SublistCodec.js";
 import type { TimesheetFormParser } from "../infra/parsing/TimesheetFormParser.js";
 import type { TimesheetListParser } from "../infra/parsing/TimesheetListParser.js";
 import type { RecentStore } from "../infra/storage/RecentStore.js";
 import type { ResolveContext, TimesheetAutocomplete } from "./TimesheetAutocomplete.js";
+import { findRow, sumHours, type TimesheetMutation } from "./TimesheetMutation.js";
 
 const LIST_PATH = "/app/accounting/transactions/weeklytimelist.nl";
 const FORM_PATH = "/app/accounting/transactions/time/weeklytimebill.nl";
@@ -28,6 +27,10 @@ export type SetHoursInput = {
   day: DayIndex;
   /** "H:MM" or empty string to clear. */
   hours: string;
+  /** Optional. When provided, replaces the row's memo. Pass an empty string
+   *  to explicitly clear an existing memo; pass `undefined` to leave it
+   *  unchanged. */
+  memo?: string;
 };
 
 export type AddEntryInput = {
@@ -47,6 +50,10 @@ export type AddEntryInput = {
   hours: string;
   /** Defaults to true. */
   billable?: boolean;
+  /** Optional row memo. When merging into an existing row, replaces the
+   *  current memo if provided, leaves it unchanged if `undefined`. NetSuite
+   *  stores one memo per row (per customer+task+item per week). */
+  memo?: string;
 };
 
 export type AddEntryResult = {
@@ -99,6 +106,9 @@ export type AddEntryPreview = {
   merge: "merge" | "new";
   /** For merges, the affected row's current total before the write. */
   existingRowTotal: string | null;
+  /** Memo that will be on the row after the write. For merges with no
+   *  override, this is the existing row's memo (echoed). */
+  memo: string;
   /** Encoded body that *would* be POSTed (useful for deep inspection). */
   body: URLSearchParams;
 };
@@ -108,7 +118,7 @@ export class TimesheetService {
     private readonly client: NetSuiteClient,
     private readonly listParser: TimesheetListParser,
     private readonly formParser: TimesheetFormParser,
-    private readonly codec: SublistCodec,
+    private readonly mutation: TimesheetMutation,
     private readonly autocomplete: TimesheetAutocomplete,
     private readonly recentStore: RecentStore,
   ) {}
@@ -130,90 +140,6 @@ export class TimesheetService {
     return this.formParser.parse(await res.text());
   }
 
-  /** Resolve refs, compute the mutation, and return a preview — without POSTing.
-   *  Used both by `addEntry` (which then POSTs) and by `previewEntry` (dry run). */
-  private async prepareEntry(input: AddEntryInput): Promise<{
-    preview: AddEntryPreview;
-    form: TimesheetForm;
-    mutatedRows: TimesheetRow[];
-  }> {
-    const form = await this.showWeek(input.week);
-    const ctx: ResolveContext = {
-      cf: form.topLevelFields["customform"] ?? "",
-      weekId: form.id,
-      employee: form.topLevelFields["employee"] ?? "",
-    };
-    const customer =
-      input.customerRef ??
-      (await this.autocomplete.resolveOne(ctx, "customer", requireQuery(input.customer, "customer")));
-    const task =
-      input.taskRef ??
-      (await this.autocomplete.resolveOne(ctx, "task", input.task ?? "", {
-        customerId: customer.id,
-      }));
-    const item =
-      input.itemRef ??
-      (await this.autocomplete.resolveOne(ctx, "item", requireQuery(input.item, "item"), {
-        customerId: customer.id,
-      }));
-
-    const existing = form.rows.find(
-      (r) =>
-        r.customer.id === customer.id &&
-        (r.task?.id ?? "") === task.id &&
-        (r.item?.id ?? "") === item.id,
-    );
-
-    const billable = input.billable ?? true;
-    let mutatedRows: TimesheetRow[];
-    let merge: "merge" | "new";
-    let existingRowTotal: string | null;
-    if (existing) {
-      const currentCell = existing.cells[input.day];
-      if (!currentCell) throw new Error(`Day index ${input.day} out of range`);
-      if (currentCell.hours && currentCell.hours !== "") {
-        throw new Error(
-          `Row "${existing.customer.display}" already has ${currentCell.hours} on that day — use \`ns time set-hours\` to overwrite.`,
-        );
-      }
-      const mutatedCells = existing.cells.map((c, i) =>
-        i === input.day ? { ...c, hours: input.hours } : c,
-      );
-      mutatedRows = form.rows.map((r) =>
-        r === existing
-          ? {
-              ...existing,
-              cells: mutatedCells,
-              total: sumHours(mutatedCells.map((c) => c.hours ?? "")),
-              linechanged: true,
-            }
-          : r,
-      );
-      merge = "merge";
-      existingRowTotal = existing.total;
-    } else {
-      mutatedRows = [
-        ...form.rows,
-        buildNewRow({ customer, task, item, day: input.day, hours: input.hours, billable }),
-      ];
-      merge = "new";
-      existingRowTotal = null;
-    }
-
-    const body = this.encodePostBody(form, mutatedRows);
-    const preview: AddEntryPreview = {
-      refs: { customer, task, item },
-      week: { id: form.id, startDate: form.startDate, endDate: form.endDate, version: form.version },
-      day: input.day,
-      hours: input.hours,
-      billable,
-      merge,
-      existingRowTotal,
-      body,
-    };
-    return { preview, form, mutatedRows };
-  }
-
   async previewEntry(input: AddEntryInput): Promise<AddEntryPreview> {
     const { preview } = await this.prepareEntry(input);
     return preview;
@@ -227,13 +153,7 @@ export class TimesheetService {
     }
     const afterForm = await this.showWeek({ kind: "id", id: form.id });
     const { customer, task, item } = preview.refs;
-    const affected =
-      afterForm.rows.find(
-        (r) =>
-          r.customer.id === customer.id &&
-          (r.task?.id ?? "") === task.id &&
-          (r.item?.id ?? "") === item.id,
-      ) ?? null;
+    const affected = findRowByRefs(afterForm.rows, customer, task, item);
     if (!affected) {
       throw new Error(
         `Save POST returned 2xx but no row for customer=${customer.id} task=${task.id} item=${item.id} after reload.`,
@@ -241,77 +161,6 @@ export class TimesheetService {
     }
     await this.recentStore.record({ customer, task, item });
     return { form: afterForm, merged: preview.merge === "merge", row: affected };
-  }
-
-  private async prepareDelete(input: DeleteEntryInput): Promise<{
-    preview: DeleteEntryPreview;
-    form: TimesheetForm;
-    mutatedRows: TimesheetRow[];
-    targetRow: TimesheetRow;
-  }> {
-    const form = await this.showWeek(input.week);
-    const ctx: ResolveContext = {
-      cf: form.topLevelFields["customform"] ?? "",
-      weekId: form.id,
-      employee: form.topLevelFields["employee"] ?? "",
-    };
-    const customer =
-      input.customerRef ??
-      (await this.autocomplete.resolveOne(ctx, "customer", requireQuery(input.customer, "customer")));
-    const task =
-      input.taskRef ??
-      (await this.autocomplete.resolveOne(ctx, "task", input.task ?? "", {
-        customerId: customer.id,
-      }));
-    const item =
-      input.itemRef ??
-      (await this.autocomplete.resolveOne(ctx, "item", requireQuery(input.item, "item"), {
-        customerId: customer.id,
-      }));
-
-    const targetRow = form.rows.find(
-      (r) =>
-        r.customer.id === customer.id &&
-        (r.task?.id ?? "") === task.id &&
-        (r.item?.id ?? "") === item.id,
-    );
-    if (!targetRow) {
-      throw new Error(
-        `No row on ${form.startDate} matches (customer=${customer.id}, task=${task.id}, item=${item.id}).`,
-      );
-    }
-    const currentCell = targetRow.cells[input.day];
-    if (!currentCell) throw new Error(`Day index ${input.day} out of range`);
-    const before = currentCell.hours ?? "";
-    if (!before) {
-      throw new Error(
-        `Day already empty on row "${targetRow.customer.display}" — nothing to delete.`,
-      );
-    }
-
-    const mutatedCells = targetRow.cells.map((c, i) =>
-      i === input.day ? { ...c, hours: null } : c,
-    );
-    const rowTotalAfter = sumHours(mutatedCells.map((c) => c.hours ?? ""));
-    const mutatedRow: TimesheetRow = {
-      ...targetRow,
-      cells: mutatedCells,
-      total: rowTotalAfter,
-      linechanged: true,
-    };
-    const mutatedRows = form.rows.map((r) => (r === targetRow ? mutatedRow : r));
-    const body = this.encodePostBody(form, mutatedRows);
-
-    const preview: DeleteEntryPreview = {
-      refs: { customer, task, item },
-      week: { id: form.id, startDate: form.startDate, endDate: form.endDate, version: form.version },
-      day: input.day,
-      before,
-      rowTotalBefore: targetRow.total,
-      rowTotalAfter,
-      body,
-    };
-    return { preview, form, mutatedRows, targetRow };
   }
 
   async previewDelete(input: DeleteEntryInput): Promise<DeleteEntryPreview> {
@@ -327,29 +176,9 @@ export class TimesheetService {
     }
     const afterForm = await this.showWeek({ kind: "id", id: form.id });
     const { customer, task, item } = preview.refs;
-    const afterRow =
-      afterForm.rows.find(
-        (r) =>
-          r.customer.id === customer.id &&
-          (r.task?.id ?? "") === task.id &&
-          (r.item?.id ?? "") === item.id,
-      ) ?? null;
+    const afterRow = findRowByRefs(afterForm.rows, customer, task, item);
     await this.recentStore.record({ customer, task, item });
-    return { form: afterForm, row: afterRow, before: preview.before };
-  }
-
-  /** Build the POST body for a submit-for-approval without firing it. Used
-   *  by `previewSubmit`; `submitWeek` uses the same body and then POSTs. */
-  private async buildSubmitBody(
-    selector: WeekSelector,
-  ): Promise<{ form: TimesheetForm; body: URLSearchParams }> {
-    const form = await this.showWeek(selector);
-    // Echo every row with linechanged=F so the server treats the POST as a pure
-    // submit, not a re-save. Row-merge model doc describes linechanged=F as
-    // "row present but not modified, skip server write."
-    const echoed = form.rows.map((r) => ({ ...r, linechanged: false }));
-    const body = this.encodePostBody(form, echoed, "submit");
-    return { form, body };
+    return { form: afterForm, row: afterRow ?? null, before: preview.before };
   }
 
   async previewSubmit(
@@ -390,16 +219,16 @@ export class TimesheetService {
       ),
       total: sumHours(row.cells.map((c, i) => (i === input.day ? after : c.hours ?? ""))),
       linechanged: true,
+      memo: input.memo ?? row.memo,
     };
     const mutatedRows = form.rows.map((r) => (r === row ? mutatedRow : r));
 
-    const body = this.encodePostBody(form, mutatedRows);
+    const body = this.mutation.encodePostBody(form, mutatedRows);
     const res = await this.client.post(FORM_PATH, body);
     if (!res.ok) {
       throw new Error(`Save POST returned HTTP ${res.status}`);
     }
-    // Re-read to show the user the new state.
-    const after_form = await this.showWeek({ kind: "id", id: form.id });
+    const afterForm = await this.showWeek({ kind: "id", id: form.id });
     if (row.task && row.item) {
       await this.recentStore.record({
         customer: row.customer,
@@ -407,7 +236,187 @@ export class TimesheetService {
         item: row.item,
       });
     }
-    return { before, after, week: after_form };
+    return { before, after, week: afterForm };
+  }
+
+  /** Resolve refs, compute the mutation, and return a preview — without
+   *  POSTing. Shared by `addEntry` (which then POSTs) and `previewEntry`. */
+  private async prepareEntry(input: AddEntryInput): Promise<{
+    preview: AddEntryPreview;
+    form: TimesheetForm;
+    mutatedRows: TimesheetRow[];
+  }> {
+    const form = await this.showWeek(input.week);
+    const ctx = contextFromForm(form);
+    const customer =
+      input.customerRef ??
+      (await this.autocomplete.resolveOne(ctx, "customer", requireQuery(input.customer, "customer")));
+    const task =
+      input.taskRef ??
+      (await this.autocomplete.resolveOne(ctx, "task", input.task ?? "", { customerId: customer.id }));
+    const item =
+      input.itemRef ??
+      (await this.autocomplete.resolveOne(ctx, "item", requireQuery(input.item, "item"), {
+        customerId: customer.id,
+      }));
+
+    const existing = findRowByRefs(form.rows, customer, task, item);
+    const billable = input.billable ?? true;
+    let mutatedRows: TimesheetRow[];
+    let merge: "merge" | "new";
+    let existingRowTotal: string | null;
+
+    if (existing) {
+      const currentCell = existing.cells[input.day];
+      if (!currentCell) throw new Error(`Day index ${input.day} out of range`);
+      if (currentCell.hours && currentCell.hours !== "") {
+        throw new Error(
+          `Row "${existing.customer.display}" already has ${currentCell.hours} on that day — use \`ns time set-hours\` to overwrite.`,
+        );
+      }
+      const mutatedCells = existing.cells.map((c, i) =>
+        i === input.day ? { ...c, hours: input.hours } : c,
+      );
+      mutatedRows = form.rows.map((r) =>
+        r === existing
+          ? {
+              ...existing,
+              cells: mutatedCells,
+              total: sumHours(mutatedCells.map((c) => c.hours ?? "")),
+              linechanged: true,
+              memo: input.memo ?? existing.memo,
+            }
+          : r,
+      );
+      merge = "merge";
+      existingRowTotal = existing.total;
+    } else {
+      // Seed new rows from a recent row's employee-level defaults
+      // (billingclass, department, billingsubsidiary, …). NetSuite silently
+      // drops new rows that lack these and have no template assignment.
+      const template = await this.findTemplateRow(form);
+      mutatedRows = [
+        ...form.rows,
+        this.mutation.buildNewRow({
+          customer,
+          task,
+          item,
+          day: input.day,
+          hours: input.hours,
+          billable,
+          memo: input.memo ?? "",
+          rowWidth: form.layout.count,
+          template,
+          layout: form.layout,
+        }),
+      ];
+      merge = "new";
+      existingRowTotal = null;
+    }
+
+    const body = this.mutation.encodePostBody(form, mutatedRows);
+    const memoOnRow =
+      merge === "merge" ? input.memo ?? existing!.memo : input.memo ?? "";
+    const preview: AddEntryPreview = {
+      refs: { customer, task, item },
+      week: { id: form.id, startDate: form.startDate, endDate: form.endDate, version: form.version },
+      day: input.day,
+      hours: input.hours,
+      billable,
+      merge,
+      existingRowTotal,
+      memo: memoOnRow,
+      body,
+    };
+    return { preview, form, mutatedRows };
+  }
+
+  private async prepareDelete(input: DeleteEntryInput): Promise<{
+    preview: DeleteEntryPreview;
+    form: TimesheetForm;
+    mutatedRows: TimesheetRow[];
+    targetRow: TimesheetRow;
+  }> {
+    const form = await this.showWeek(input.week);
+    const ctx = contextFromForm(form);
+    const customer =
+      input.customerRef ??
+      (await this.autocomplete.resolveOne(ctx, "customer", requireQuery(input.customer, "customer")));
+    const task =
+      input.taskRef ??
+      (await this.autocomplete.resolveOne(ctx, "task", input.task ?? "", { customerId: customer.id }));
+    const item =
+      input.itemRef ??
+      (await this.autocomplete.resolveOne(ctx, "item", requireQuery(input.item, "item"), {
+        customerId: customer.id,
+      }));
+
+    const targetRow = findRowByRefs(form.rows, customer, task, item);
+    if (!targetRow) {
+      throw new Error(
+        `No row on ${form.startDate} matches (customer=${customer.id}, task=${task.id}, item=${item.id}).`,
+      );
+    }
+    const currentCell = targetRow.cells[input.day];
+    if (!currentCell) throw new Error(`Day index ${input.day} out of range`);
+    const before = currentCell.hours ?? "";
+    if (!before) {
+      throw new Error(
+        `Day already empty on row "${targetRow.customer.display}" — nothing to delete.`,
+      );
+    }
+
+    const mutatedCells = targetRow.cells.map((c, i) =>
+      i === input.day ? { ...c, hours: null } : c,
+    );
+    const rowTotalAfter = sumHours(mutatedCells.map((c) => c.hours ?? ""));
+    const mutatedRow: TimesheetRow = {
+      ...targetRow,
+      cells: mutatedCells,
+      total: rowTotalAfter,
+      linechanged: true,
+    };
+    const mutatedRows = form.rows.map((r) => (r === targetRow ? mutatedRow : r));
+    const body = this.mutation.encodePostBody(form, mutatedRows);
+
+    const preview: DeleteEntryPreview = {
+      refs: { customer, task, item },
+      week: { id: form.id, startDate: form.startDate, endDate: form.endDate, version: form.version },
+      day: input.day,
+      before,
+      rowTotalBefore: targetRow.total,
+      rowTotalAfter,
+      body,
+    };
+    return { preview, form, mutatedRows, targetRow };
+  }
+
+  /** Submit-for-approval body. Echoes every row with `linechanged=F` so the
+   *  server treats the POST as a pure submit, not a re-save. */
+  private async buildSubmitBody(
+    selector: WeekSelector,
+  ): Promise<{ form: TimesheetForm; body: URLSearchParams }> {
+    const form = await this.showWeek(selector);
+    const echoed = form.rows.map((r) => ({ ...r, linechanged: false }));
+    const body = this.mutation.encodePostBody(form, echoed, "submit");
+    return { form, body };
+  }
+
+  /** Locate a row whose rawFields can seed a new row's employee-level
+   *  defaults. Prefer the current form; fall back to recent weeks
+   *  (descending) for the first row found. Returns undefined when the user
+   *  has never saved a row anywhere — at which point the server-side
+   *  backfill from employee profile is unreliable. */
+  private async findTemplateRow(currentForm: TimesheetForm): Promise<TimesheetRow | undefined> {
+    if (currentForm.rows.length > 0) return currentForm.rows[0];
+    const weeks = await this.listWeeks();
+    const sorted = [...weeks].sort((a, b) => b.startDate.localeCompare(a.startDate));
+    for (const w of sorted) {
+      if (w.id === currentForm.id) continue;
+      const f = await this.showWeek({ kind: "id", id: w.id });
+      if (f.rows.length > 0) return f.rows[0];
+    }
+    return undefined;
   }
 
   private async resolveWeekId(selector: WeekSelector): Promise<string> {
@@ -418,45 +427,34 @@ export class TimesheetService {
       if (!match) throw new Error(`No timesheet for week starting ${selector.startDate}`);
       return match.id;
     }
-    // relative "this" or "last"
     const sorted = [...weeks].sort((a, b) => b.startDate.localeCompare(a.startDate));
     const idx = selector.offset === "this" ? 0 : 1;
     const target = sorted[idx];
     if (!target) throw new Error(`Cannot resolve relative week "${selector.offset}"`);
     return target.id;
   }
-
-  private encodePostBody(
-    form: TimesheetForm,
-    rows: readonly TimesheetRow[],
-    action: "save" | "submit" = "save",
-  ): URLSearchParams {
-    const body = new URLSearchParams();
-    // Start with every hidden field from the original form.
-    for (const [k, v] of Object.entries(form.topLevelFields)) {
-      body.set(k, v);
-    }
-    // Override the ones that need to change.
-    body.set("timeitemdata", this.codec.encodeTimeitemData(rows));
-    body.set("totalhours", sumHours(rows.flatMap((r) => r.cells.map((c) => c.hours ?? ""))));
-    if (action === "save") {
-      body.set("submitter", "Save");
-      body.delete("savesubmit");
-    } else {
-      body.set("savesubmit", "Submit");
-      body.delete("submitter");
-    }
-    return body;
-  }
 }
 
-function findRow(rows: readonly TimesheetRow[], customerQuery: string): TimesheetRow | undefined {
-  // Exact id match first.
-  const byId = rows.find((r) => r.customer.id === customerQuery);
-  if (byId) return byId;
-  // Case-insensitive substring match on display.
-  const q = customerQuery.toLowerCase();
-  return rows.find((r) => r.customer.display.toLowerCase().includes(q));
+function contextFromForm(form: TimesheetForm): ResolveContext {
+  return {
+    cf: form.topLevelFields["customform"] ?? "",
+    weekId: form.id,
+    employee: form.topLevelFields["employee"] ?? "",
+  };
+}
+
+function findRowByRefs(
+  rows: readonly TimesheetRow[],
+  customer: Ref,
+  task: Ref,
+  item: Ref,
+): TimesheetRow | undefined {
+  return rows.find(
+    (r) =>
+      r.customer.id === customer.id &&
+      (r.task?.id ?? "") === task.id &&
+      (r.item?.id ?? "") === item.id,
+  );
 }
 
 function requireQuery(value: string | undefined, label: string): string {
@@ -466,53 +464,4 @@ function requireQuery(value: string | undefined, label: string): string {
     );
   }
   return value;
-}
-
-/** Build a fresh TimesheetRow with empty rawFields. `SublistCodec.fieldsFromRow`
- *  will overlay the domain-managed fields at encode time; remaining fields stay
- *  blank, which lets the server backfill billingclass/department/rate from
- *  the employee profile. */
-function buildNewRow(input: {
-  customer: Ref;
-  task: Ref;
-  item: Ref;
-  day: DayIndex;
-  hours: string;
-  billable: boolean;
-}): TimesheetRow {
-  const cells: TimesheetCell[] = [];
-  for (let d = 0; d < 7; d++) {
-    cells.push({
-      hours: d === input.day ? input.hours : null,
-      timebillId: null,
-      statusHours: null,
-      billed: false,
-      posted: false,
-    });
-  }
-  return {
-    id: null,
-    customer: input.customer,
-    task: input.task,
-    item: input.item,
-    billable: input.billable,
-    cells,
-    total: sumHours(cells.map((c) => c.hours ?? "")),
-    linechanged: true,
-    rawFields: Object.freeze(Array.from({ length: FIELD_COUNT }, () => "")),
-  };
-}
-
-/** Sum "H:MM" strings and return "H:MM". Empty strings treated as 0. */
-function sumHours(hourStrings: readonly string[]): string {
-  let totalMinutes = 0;
-  for (const s of hourStrings) {
-    if (!s) continue;
-    const m = s.match(/^(\d+):(\d{1,2})$/);
-    if (!m) continue;
-    totalMinutes += Number(m[1]) * 60 + Number(m[2]);
-  }
-  const h = Math.floor(totalMinutes / 60);
-  const mm = totalMinutes % 60;
-  return `${h}:${String(mm).padStart(2, "0")}`;
 }

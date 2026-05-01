@@ -58,7 +58,7 @@ export class TimesheetAutocomplete {
 
   /** Resolve a user-supplied query to exactly one Ref. NetSuite's server-side
    *  `st=` matches from the start of the display name, so a multi-token query
-   *  like "airbnb custom app" returns zero (no display *starts* with that).
+   *  like "acme custom app" returns zero (no display *starts* with that).
    *  We work around it by sending the first token to the server, then
    *  client-side filtering on the remaining tokens as case-insensitive
    *  substrings. Throws with a helpful listing if 0 or >1 candidates remain. */

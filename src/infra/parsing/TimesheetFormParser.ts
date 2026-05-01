@@ -1,7 +1,9 @@
 import * as cheerio from "cheerio";
-import type { TimesheetForm } from "../../domain/timesheet.js";
+import { RowLayout, type TimesheetForm } from "../../domain/timesheet.js";
 import { netSuiteDateToIso } from "./dates.js";
 import type { SublistCodec } from "./SublistCodec.js";
+
+const FIELD_SEP = "\x01";
 
 /**
  * Parses the HTML of a Weekly Timesheet edit page (`...?id=X&e=T`) into a domain
@@ -40,8 +42,11 @@ export class TimesheetFormParser {
     const startDateRaw = requireField(topLevelFields, "startdate");
     const endDateRaw = requireField(topLevelFields, "enddate");
     const versionRaw = requireField(topLevelFields, "version");
+    const timeitemfields = requireField(topLevelFields, "timeitemfields");
     const timeitemdata = topLevelFields["timeitemdata"] ?? "";
     const timelineidsRaw = topLevelFields["timelineidsOnLoad"] ?? "";
+
+    const layout = new RowLayout(timeitemfields.split(FIELD_SEP));
 
     return {
       id,
@@ -49,9 +54,10 @@ export class TimesheetFormParser {
       endDate: netSuiteDateToIso(endDateRaw),
       csrfToken,
       version: Number.parseInt(versionRaw, 10),
-      rows: this.codec.decodeTimeitemData(timeitemdata),
+      rows: this.codec.decodeTimeitemData(timeitemdata, layout),
       timelineIdsOnLoad: this.codec.decodeTimelineIds(timelineidsRaw),
       topLevelFields,
+      layout,
     };
   }
 }

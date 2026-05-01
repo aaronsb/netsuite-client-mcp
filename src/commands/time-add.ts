@@ -14,6 +14,7 @@ export type TimeAddArgs = {
   day: string | DayIndex;
   hours: string;
   billable?: boolean;
+  memo?: string;
   dryRun?: boolean;
 };
 
@@ -41,6 +42,7 @@ export async function timeAdd(app: AppContext, args: TimeAddArgs): Promise<void>
     day,
     hours: args.hours,
     billable: args.billable,
+    memo: args.memo,
   };
 
   if (args.dryRun) {
@@ -53,6 +55,7 @@ export async function timeAdd(app: AppContext, args: TimeAddArgs): Promise<void>
     console.log("");
     console.log(`${color.label("Target week:  ")} ${preview.week.startDate} → ${preview.week.endDate} (id=${preview.week.id}, version=${preview.week.version})`);
     console.log(`${color.label("Target cell:  ")} ${DAY_NAMES[day]} = ${preview.hours}  (billable=${preview.billable ? "yes" : "no"})`);
+    console.log(`${color.label("Memo:         ")} ${preview.memo === "" ? color.dim("(none)") : preview.memo}`);
     if (preview.merge === "merge") {
       console.log(`${color.label("Merge plan:   ")} ${color.info("update existing row")} (current total ${preview.existingRowTotal})`);
     } else {
@@ -72,6 +75,7 @@ export async function timeAdd(app: AppContext, args: TimeAddArgs): Promise<void>
   console.log(`  ${color.label("customer:")}  ${result.row.customer.display}`);
   if (result.row.task) console.log(`  ${color.label("task:    ")}  ${result.row.task.display}`);
   if (result.row.item) console.log(`  ${color.label("item:    ")}  ${result.row.item.display}`);
+  if (result.row.memo) console.log(`  ${color.label("memo:    ")}  ${result.row.memo}`);
   console.log(`  ${color.label("row total:")} ${color.bold(result.row.total)}`);
 }
 

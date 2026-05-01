@@ -143,6 +143,7 @@ time
   .requiredOption("-d, --day <day>", "Day: mon | tue | wed | thu | fri | sat | sun")
   .requiredOption("-h, --hours <h:mm>", "Hours in H:MM format")
   .option("--no-billable", "Mark the row non-billable (default: billable)")
+  .option("-m, --memo <text>", "Comment/memo for the row (one per customer+task+item per week)")
   .option("--dry-run", "Resolve refs and build the POST body, but do not submit")
   .action(async (opts) =>
     timeAdd(await getApp(), {
@@ -156,6 +157,7 @@ time
       day: opts.day,
       hours: opts.hours,
       billable: opts.billable,
+      memo: opts.memo,
       dryRun: opts.dryRun,
     }),
   );
@@ -170,7 +172,7 @@ const find = program.command("find").description("Search NetSuite for customers,
 find
   .command("customers")
   .description("List customer projects matching a query (blank = list all).")
-  .argument("[query]", "Search term — typically the company name prefix (e.g. 'airbnb')")
+  .argument("[query]", "Search term — typically the company name prefix (e.g. 'acme')")
   .option("--format <format>", "Output format: auto | table | plain", "auto")
   .action(async (query, opts) =>
     findCustomers(await getApp(), query, { format: opts.format }),
@@ -246,15 +248,17 @@ time
   .command("set-hours")
   .description("Update hours on a specific day for a customer's row.")
   .requiredOption("-w, --week <selector>", "Week: this | last | <id> | <YYYY-MM-DD>")
-  .requiredOption("-c, --customer <query>", "Customer id or display substring (e.g. 'airbnb')")
+  .requiredOption("-c, --customer <query>", "Customer id or display substring (e.g. 'acme')")
   .requiredOption("-d, --day <day>", "Day: mon | tue | wed | thu | fri | sat | sun")
   .requiredOption("-h, --hours <h:mm>", "Hours in H:MM format (empty string clears)")
+  .option("-m, --memo <text>", "Replace the row's memo (pass an empty string to clear)")
   .action(async (opts) =>
     timeSetHours(await getApp(), {
       week: parseWeek(opts.week),
       customer: opts.customer,
       day: opts.day,
       hours: opts.hours,
+      memo: opts.memo,
     }),
   );
 

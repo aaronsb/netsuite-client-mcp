@@ -28,6 +28,7 @@ export class TimesheetPlainRenderer implements TimesheetRenderer {
         out.push(`  item: ${r.item.display}`);
       }
       out.push(`  billable: ${r.billable ? "yes" : "no"}`);
+      if (r.memo) out.push(`  memo: ${r.memo}`);
       for (let i = 0; i < 7; i++) {
         const day = days[i]!;
         const cell = r.cells[i]!;

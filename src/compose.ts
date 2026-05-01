@@ -12,6 +12,7 @@ import { FileCookieStore } from "./infra/storage/FileCookieStore.js";
 import { RecentStore } from "./infra/storage/RecentStore.js";
 import { SessionService } from "./services/SessionService.js";
 import { TimesheetAutocomplete } from "./services/TimesheetAutocomplete.js";
+import { TimesheetMutation } from "./services/TimesheetMutation.js";
 import { TimesheetService } from "./services/TimesheetService.js";
 
 export type AppContext = {
@@ -35,6 +36,7 @@ export function buildApp(config: ResolvedConfig): AppContext {
     defaultHeaders: { ...config.browser.headers },
   });
   const codec = new SublistCodec();
+  const mutation = new TimesheetMutation(codec);
   const listParser = new TimesheetListParser();
   const formParser = new TimesheetFormParser(codec);
   const autocompleteParser = new AutocompleteParser();
@@ -46,7 +48,7 @@ export function buildApp(config: ResolvedConfig): AppContext {
     recentStore,
     client,
     sessionService: new SessionService(client),
-    timesheetService: new TimesheetService(client, listParser, formParser, codec, autocomplete, recentStore),
+    timesheetService: new TimesheetService(client, listParser, formParser, mutation, autocomplete, recentStore),
     timesheetAutocomplete: autocomplete,
     loginFlow: buildLoginFlow(config),
   };

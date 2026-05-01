@@ -8,6 +8,7 @@ export type TimeSetHoursArgs = {
   customer: string;
   day: string | DayIndex;
   hours: string;
+  memo?: string;
 };
 
 export async function timeSetHours(app: AppContext, args: TimeSetHoursArgs): Promise<void> {
@@ -17,6 +18,7 @@ export async function timeSetHours(app: AppContext, args: TimeSetHoursArgs): Pro
     customer: args.customer,
     day,
     hours: args.hours,
+    memo: args.memo,
   });
   console.log(
     `Updated ${result.week.startDate} / "${args.customer}" / day ${day}: ` +

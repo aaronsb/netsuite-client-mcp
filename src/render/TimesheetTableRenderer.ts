@@ -51,6 +51,7 @@ export class TimesheetTableRenderer implements TimesheetRenderer {
       out.push(`${r.label}  ${r.customer.display}${flags}`);
       if (r.task) out.push(`      task: ${r.task.display}`);
       if (r.item) out.push(`      item: ${r.item.display}`);
+      if (r.memo) out.push(`      memo: ${r.memo}`);
     }
 
     return out.join("\n");

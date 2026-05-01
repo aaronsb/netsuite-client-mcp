@@ -22,6 +22,8 @@ export type TimesheetView = {
     /** Exactly 7 entries; `hours` is "H:MM" or "-" for empty. */
     cells: Array<{ hours: string; timebillId: string | null }>;
     total: string;
+    /** Empty string when no memo is set. */
+    memo: string;
   }>;
   /** Exactly 7 entries — sum across all rows for each day. */
   dailyTotals: string[];
@@ -41,6 +43,7 @@ export function viewFromForm(form: TimesheetForm): TimesheetView {
       timebillId: c.timebillId ?? null,
     })),
     total: r.total || "0:00",
+    memo: r.memo,
   }));
   const dailyTotals = Array.from({ length: 7 }, (_, i) =>
     formatMinutes(
