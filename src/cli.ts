@@ -5,7 +5,12 @@ import { ConfigInvalidError, ConfigMissingError, loadConfig } from "./config.js"
 import { AuthRequiredError, BotChallengeError } from "./errors.js";
 import { color } from "./render/color.js";
 import { helpStyles } from "./render/helpStyles.js";
+import {
+  configBrowserProfileList,
+  configBrowserProfileSet,
+} from "./commands/config-browser-profile.js";
 import { configInit } from "./commands/config-init.js";
+import { configShow } from "./commands/config-show.js";
 import { cookiesImport } from "./commands/cookies-import.js";
 import { findCustomers, findItems, findTasks } from "./commands/find.js";
 import { login } from "./commands/login.js";
@@ -55,6 +60,31 @@ config
   .command("init")
   .description("Write a template config.toml into $XDG_CONFIG_HOME/netsuite-cli/.")
   .action(() => configInit());
+config
+  .command("show")
+  .description("Show the resolved config (path, key values, and raw TOML).")
+  .action(() => configShow());
+
+const browserProfile = config
+  .command("browser-profile")
+  .description("Pick which OS browser profile `ns login` should reuse.");
+browserProfile
+  .command("list")
+  .description("List browser profiles detected on this machine (Chrome only today).")
+  .option("--user-data-dir <path>", "Override the browser user-data dir to scan")
+  .action(async (opts) =>
+    configBrowserProfileList({ userDataDir: opts.userDataDir }),
+  );
+browserProfile
+  .command("set")
+  .description(
+    "Pin [browser.profile] in config.toml. <id> is a 1-based index from `list` or a profile-directory name.",
+  )
+  .argument("<id>", "Profile index (e.g. 2) or directory name (e.g. 'Profile 1')")
+  .option("--user-data-dir <path>", "Override the browser user-data dir to scan")
+  .action(async (id, opts) =>
+    configBrowserProfileSet({ selector: id, userDataDir: opts.userDataDir }),
+  );
 
 program
   .command("login")
@@ -64,9 +94,8 @@ program
 
 program
   .command("logout")
-  .description("Clear saved cookies (and optionally the browser profile).")
-  .option("--full", "Also wipe the Chromium profile at $XDG_STATE_HOME/netsuite-cli/chromium-profile")
-  .action(async (opts) => logout(await getApp(), { full: opts.full }));
+  .description("Clear saved cookies. Next `ns login` re-extracts from your browser profile.")
+  .action(async () => logout(await getApp()));
 
 program
   .command("status")
@@ -243,5 +272,19 @@ program.parseAsync(process.argv).catch((err) => {
     process.exit(2);
   }
   console.error(color.err(err instanceof Error ? err.message : String(err)));
+  // Walk the cause chain — undici's `fetch failed` keeps the real reason
+  // (DNS, ECONNRESET, certificate error, …) one or two levels deep.
+  let cause: unknown = err instanceof Error ? err.cause : undefined;
+  let depth = 0;
+  while (cause && depth < 5) {
+    const msg = cause instanceof Error ? cause.message : String(cause);
+    const code = (cause as { code?: string }).code;
+    console.error(color.err(`  caused by: ${msg}${code ? ` (${code})` : ""}`));
+    cause = cause instanceof Error ? cause.cause : undefined;
+    depth++;
+  }
+  if (process.env.NS_DEBUG && err instanceof Error && err.stack) {
+    console.error(color.dim(err.stack));
+  }
   process.exit(1);
 });

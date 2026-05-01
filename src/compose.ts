@@ -1,4 +1,4 @@
-import { OktaLoginFlow } from "./auth/OktaLoginFlow.js";
+import { BrowserCookieFlow } from "./auth/BrowserCookieFlow.js";
 import type { LoginFlow } from "./auth/LoginFlow.js";
 import { COOKIES_FILE, RECENT_FILE, type ResolvedConfig } from "./config.js";
 import { HttpNetSuiteClient } from "./infra/http/HttpNetSuiteClient.js";
@@ -53,8 +53,15 @@ export function buildApp(config: ResolvedConfig): AppContext {
 }
 
 function buildLoginFlow(config: ResolvedConfig): LoginFlow {
-  switch (config.auth.loginFlow) {
-    case "okta":
-      return new OktaLoginFlow();
+  // Login = read NetSuite cookies straight out of the user's real browser
+  // profile and replay them. Requires [browser.profile] in config; configure
+  // with `ns config browser-profile list` and `set <id>`.
+  if (!config.browser.profile) {
+    throw new Error(
+      "[browser.profile] is not configured. Run `ns config browser-profile list` to see your browsers, " +
+        "then `ns config browser-profile set <#>` to pin one. " +
+        `(auth.login_flow="${config.auth.loginFlow}" was honored before but no longer applies — cookie extraction is the only login path.)`,
+    );
   }
+  return new BrowserCookieFlow();
 }
