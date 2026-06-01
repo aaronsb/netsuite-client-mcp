@@ -1,5 +1,5 @@
-import { BrowserCookieFlow } from "./auth/BrowserCookieFlow.js";
 import type { LoginFlow } from "./auth/LoginFlow.js";
+import { OktaLoginFlow } from "./auth/OktaLoginFlow.js";
 import { COOKIES_FILE, RECENT_FILE, type ResolvedConfig } from "./config.js";
 import { HttpNetSuiteClient } from "./infra/http/HttpNetSuiteClient.js";
 import type { NetSuiteClient } from "./infra/http/NetSuiteClient.js";
@@ -50,18 +50,6 @@ export function buildApp(config: ResolvedConfig): AppContext {
     sessionService: new SessionService(client),
     timesheetService: new TimesheetService(client, listParser, formParser, mutation, autocomplete, recentStore),
     timesheetAutocomplete: autocomplete,
-    loginFlow: buildLoginFlow(config),
+    loginFlow: new OktaLoginFlow(),
   };
-}
-
-function buildLoginFlow(config: ResolvedConfig): LoginFlow {
-  // Login = read NetSuite cookies straight out of the user's real browser
-  // profile and replay them. Requires [browser.profile] in config; configure
-  // with `ns config browser-profile list` and `set <id>`.
-  if (!config.browser.profile) {
-    throw new Error(
-      "[browser.profile] is not configured. Run `ns config browser-profile list`, then `set <#>` to pin one.",
-    );
-  }
-  return new BrowserCookieFlow();
 }

@@ -19,6 +19,11 @@ export const STATE_DIR = join(XDG_STATE_HOME, APP_NAME);
 export const CONFIG_FILE = join(CONFIG_DIR, "config.toml");
 export const COOKIES_FILE = join(STATE_DIR, "cookies.json");
 export const RECENT_FILE = join(STATE_DIR, "recent.json");
+/** Dedicated Playwright-owned Chrome profile, separate from the user's real
+ *  Chrome. Keeping it isolated avoids the one-instance-per-profile lock and
+ *  preserves whatever NetSuite session the user has open in their main
+ *  browser. */
+export const CHROMIUM_PROFILE_DIR = join(STATE_DIR, "chromium-profile");
 
 export type LoginFlow = "okta";
 
@@ -52,8 +57,10 @@ export type ResolvedConfig = {
   };
   browser: {
     headers: Record<string, string>;
-    /** Required for `ns login` to work — the OS browser profile we extract
-     *  NetSuite cookies from. Configure via `ns config browser-profile`. */
+    /** Optional. The OS browser profile the legacy `cookies import` /
+     *  BrowserCookieFlow path reads NetSuite cookies from. The default
+     *  `ns login` (Okta) flow does not use this — it drives its own
+     *  isolated Chrome profile. Configure via `ns config browser-profile`. */
     profile?: BrowserProfile;
   };
 };
@@ -311,8 +318,8 @@ export const CONFIG_TEMPLATE = `# netsuite-cli config
 account_id = "1234567"
 
 [auth]
-# Reserved. Login is always cookie extraction from the configured
-# [browser.profile]; this field is kept so older configs still parse.
+# Login flow. "okta" launches Chrome via Playwright, walks you through the
+# Okta sign-in, and captures the resulting NetSuite session cookies.
 login_flow = "okta"
 
 [okta]
@@ -330,10 +337,11 @@ user_agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Ge
 sec_ch_ua = '"Google Chrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"'
 sec_ch_ua_platform = "Linux"
 
-# [browser.profile] — required for \`ns login\`.
-# Pick the OS browser profile we should read NetSuite cookies out of.
-# Easiest path: \`ns config browser-profile list\` then \`set <#>\`. Hand-
-# editing is fine if you know the exact profile-directory name.
+# [browser.profile] — optional. Only the legacy \`ns cookies import\` path
+# reads cookies out of an OS browser profile; the default Okta \`ns login\`
+# flow does not need this. If you do use it, the easiest path is
+# \`ns config browser-profile list\` then \`set <#>\`. Hand-editing is fine
+# if you know the exact profile-directory name.
 #
 # engine            "chrome" today. "edge" / "firefox" reserved for future use.
 # name              Profile-directory name. In Chrome, see chrome://version
