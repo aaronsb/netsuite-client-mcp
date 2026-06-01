@@ -2,6 +2,16 @@
   "name": "netsuite-client-mcp",
   "version": "0.2.0",
   "description": "Per-user NetSuite time tracking from the command line. Zero admin cooperation required.",
+  "license": "MIT",
+  "author": "Aaron Bockelie",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aaronsb/netsuite-client-mcp.git"
+  },
+  "homepage": "https://github.com/aaronsb/netsuite-client-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/aaronsb/netsuite-client-mcp/issues"
+  },
   "type": "module",
   "bin": {
     "ns": "./dist/cli.js"
