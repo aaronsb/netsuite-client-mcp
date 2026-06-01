@@ -126,9 +126,9 @@ Run `ns --help` or `ns <command> --help` for the full set of options.
 | Command | What it does |
 |---|---|
 | `ns config init` / `show` | Create / inspect `config.toml` |
-| `ns config browser-profile list` / `set` | Pick the OS browser profile to reuse |
 | `ns login` / `logout` / `status` | Manage the authenticated session |
-| `ns cookies import` | Seed the cookie store from a pasted `Cookie:` header (dev) |
+| `ns config browser-profile list` / `set` | Pick an OS browser profile for the legacy `cookies import` path (not needed for Okta login) |
+| `ns cookies import` | Seed the cookie store from a pasted `Cookie:` header (legacy/dev) |
 | `ns weeks list` | List available weekly timesheets |
 | `ns time show` | Show rows and per-day hours for a week |
 | `ns time add` | Create/merge a row and set a day's hours |

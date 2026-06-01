@@ -49,7 +49,9 @@ export class OktaLoginFlow implements LoginFlow {
           expires: pc.expires > 0 ? new Date(pc.expires * 1000) : "Infinity",
           httpOnly: pc.httpOnly,
           secure: pc.secure,
-          sameSite: pc.sameSite,
+          // Playwright emits "Strict"|"Lax"|"None"; tough-cookie compares
+          // against lowercase canonical values, so normalize.
+          sameSite: pc.sameSite.toLowerCase(),
         });
         const scheme = pc.secure ? "https" : "http";
         const url = `${scheme}://${cookie.domain}${cookie.path}`;
