@@ -19,6 +19,11 @@ export const STATE_DIR = join(XDG_STATE_HOME, APP_NAME);
 export const CONFIG_FILE = join(CONFIG_DIR, "config.toml");
 export const COOKIES_FILE = join(STATE_DIR, "cookies.json");
 export const RECENT_FILE = join(STATE_DIR, "recent.json");
+/** Dedicated Playwright-owned Chrome profile, separate from the user's real
+ *  Chrome. Keeping it isolated avoids the one-instance-per-profile lock and
+ *  preserves whatever NetSuite session the user has open in their main
+ *  browser. */
+export const CHROMIUM_PROFILE_DIR = join(STATE_DIR, "chromium-profile");
 
 export type LoginFlow = "okta";
 
